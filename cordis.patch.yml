@@ -1,0 +1,4 @@
+# Local WeChat-only DSH bridge. Its Host plugin owns the iLink connection.
+- insert:
+    - id: wechat-bridge
+      name: '@local/dsh-wechat-bridge'
