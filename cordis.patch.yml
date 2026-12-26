@@ -1,4 +1,4 @@
-# Local WeChat-only DSH bridge. Its Host plugin owns the iLink connection.
+# Minimal text-only WeChat bridge for DeepSeek Harness. Its Host plugin owns the iLink connection.
 - insert:
     - id: wechat-bridge
-      name: '@local/dsh-wechat-bridge'
+      name: 'dsh-wechat-lite'

@@ -1,8 +1,28 @@
 {
-  "name": "@local/dsh-wechat-bridge",
-  "version": "0.1.1",
-  "private": true,
-  "description": "A small, self-hosted WeChat-only bridge for DeepSeek Harness using Tencent's iLink Bot protocol.",
+  "name": "dsh-wechat-lite",
+  "version": "0.2.0",
+  "description": "A minimal, text-only WeChat ClawBot bridge for DeepSeek Harness: one paired owner, automatic workspace grouping and deleted-session recovery.",
+  "license": "MIT",
+  "author": "jxy52",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jxy52/dsh-wechat-lite.git"
+  },
+  "homepage": "https://github.com/jxy52/dsh-wechat-lite#readme",
+  "bugs": {
+    "url": "https://github.com/jxy52/dsh-wechat-lite/issues"
+  },
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin",
+    "wechat",
+    "weixin",
+    "clawbot",
+    "ilink",
+    "bridge"
+  ],
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -19,14 +39,17 @@
     "cordis.patch.yml",
     "locale",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": "^0.3.0-rc.5"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/ilink.js && node --check lib/store.js && node --check lib/bridge.js && node --check lib/helpers.js && node --check test/bridge.test.mjs"
+    "test": "node --test test/bridge.test.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/ilink.js && node --check lib/store.js && node --check lib/bridge.js && node --check lib/helpers.js && node --check test/bridge.test.mjs",
+    "prepack": "node --test test/bridge.test.mjs"
   },
   "dependencies": {
     "qrcode": "^1.5.4"
@@ -43,10 +66,5 @@
         "@deepseek-ai/dsh-client-ui-slots"
       ]
     }
-  },
-  "devDependencies": {
-    "jsdom": "^27.4.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
   }
 }

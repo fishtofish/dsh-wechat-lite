@@ -1,6 +1,6 @@
 /* DSH Client half: one Settings section rendered through the host settings slot. */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-wechat-bridge',
+  id: 'dsh-wechat-lite',
   factory(require) {
     const React = require('react')
     const h = React.createElement
