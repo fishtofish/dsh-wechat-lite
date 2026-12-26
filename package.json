@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-wechat-bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "A small, self-hosted WeChat-only bridge for DeepSeek Harness using Tencent's iLink Bot protocol.",
   "type": "module",
@@ -26,7 +26,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/ilink.js && node --check lib/store.js && node --check lib/bridge.js && node --check lib/helpers.js"
+    "check": "node --check index.js && node --check client.js && node --check lib/ilink.js && node --check lib/store.js && node --check lib/bridge.js && node --check lib/helpers.js && node --check test/bridge.test.mjs"
   },
   "dependencies": {
     "qrcode": "^1.5.4"
