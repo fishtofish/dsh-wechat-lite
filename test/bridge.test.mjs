@@ -90,6 +90,7 @@ function makeRegistry({ invalidSessions = [] } = {}) {
 
 function makeApi(messages = []) {
   const queue = [...messages]
+  const waiters = []
   let seq = 0
   const api = {
     sent: [],
@@ -100,10 +101,31 @@ function makeApi(messages = []) {
         seq += 1
         return Promise.resolve({ ret: 0, msgs: [queue.shift()], get_updates_buf: `buf-${seq}` })
       }
-      return new Promise((_, reject) => {
-        if (signal.aborted) reject(signal.reason)
-        else signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason)
+          return
+        }
+        const waiter = { resolve, reject, signal, onAbort: null }
+        waiter.onAbort = () => {
+          const index = waiters.indexOf(waiter)
+          if (index >= 0) waiters.splice(index, 1)
+          reject(signal.reason)
+        }
+        signal.addEventListener('abort', waiter.onAbort, { once: true })
+        waiters.push(waiter)
       })
+    },
+    push(message) {
+      if (waiters.length > 0) {
+        const waiter = waiters.shift()
+        waiter.signal.removeEventListener('abort', waiter.onAbort)
+        seq += 1
+        waiter.resolve({ ret: 0, msgs: [message], get_updates_buf: `buf-${seq}` })
+      } else {
+        queue.push(message)
+      }
+      return api
     },
     async sendText(args) {
       api.sent.push(args)
@@ -472,4 +494,341 @@ test('workspace registry failure falls back to cwd and still replies', async t =
   } finally {
     await bridge.dispose()
   }
+})
+
+async function connectedBridge(t, state, overrides = {}) {
+  const root = await tempRoot(t)
+  if (state?.workspace) await mkdir(state.workspace, { recursive: true })
+  await writeState(root, state ?? baseState())
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController: inertSessionController(),
+    workspaceRegistry: makeRegistry(),
+    logger: silentLogger,
+    api,
+    ...overrides,
+  })
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  return { root, api, bridge }
+}
+
+test('WeChat owner approves or denies an approval request; other sessions fall through', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController: inertSessionController(),
+    workspaceRegistry: makeRegistry(),
+    logger: silentLogger,
+    api,
+  })
+  await writeState(root, baseState({ sessionId: 'session-1', workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  bridge.activeTaskSessionId = 'session-1'
+
+  let nextCalls = 0
+  const other = await bridge.handleApprovalRequest(
+    { agent: { id: 'other-session' }, toolName: 'pwsh' },
+    async () => { nextCalls += 1; return 'cancelled' },
+  )
+  assert.equal(other, 'cancelled')
+  assert.equal(nextCalls, 1)
+
+  const firstAbort = new AbortController()
+  const first = bridge.handleApprovalRequest(
+    { agent: { id: 'session-1' }, toolName: 'pwsh', reason: '写入工作区外的文件', signal: firstAbort.signal },
+    async () => { nextCalls += 1; return 'rejected' },
+  )
+  await waitFor(() => api.sent.some(item => item.text.includes('需要你确认')), 'approval prompt')
+  assert.ok(api.sent.some(item => item.text.includes('1. 同意（仅本次）') && item.text.includes('2. 拒绝')))
+  api.push(textMessage('ctl-1', '1'))
+  assert.equal(await first, 'allowed-once')
+  assert.equal(nextCalls, 1)
+  await waitFor(() => api.sent.some(item => item.text.includes('已允许本次操作')), 'allow acknowledgement')
+  assert.equal(bridge.pendingInteractions.size, 0)
+
+  const secondAbort = new AbortController()
+  const second = bridge.handleApprovalRequest(
+    { agent: { id: 'session-1' }, toolName: 'pwsh', reason: '删除文件', signal: secondAbort.signal },
+    async () => 'unavailable',
+  )
+  await waitFor(() => api.sent.filter(item => item.text.includes('需要你确认')).length >= 2, 'second approval prompt')
+  api.push(textMessage('ctl-2', '拒绝'))
+  assert.equal(await second, 'rejected')
+
+  const thirdAbort = new AbortController()
+  const third = bridge.handleApprovalRequest(
+    { agent: { id: 'session-1' }, toolName: 'pwsh', signal: thirdAbort.signal },
+    async () => 'unavailable',
+  )
+  await waitFor(() => api.sent.filter(item => item.text.includes('需要你确认')).length >= 3, 'third approval prompt')
+  thirdAbort.abort()
+  assert.equal(await third, 'cancelled')
+  assert.equal(bridge.pendingInteractions.size, 0)
+})
+
+test('WeChat owner answers multi-question requests with digits and free text', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController: inertSessionController(),
+    workspaceRegistry: makeRegistry(),
+    logger: silentLogger,
+    api,
+  })
+  await writeState(root, baseState({ sessionId: 'session-1', workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  bridge.activeTaskSessionId = 'session-1'
+  const abort = new AbortController()
+  const pending = bridge.handleQuestionRequest({
+    agent: { id: 'session-1' },
+    signal: abort.signal,
+    wait: { callId: 'call-1' },
+    questions: [
+      { id: 'q1', question: '选择哪个方案？', options: [{ label: '方案 A', description: '快' }, { label: '方案 B' }] },
+      { id: 'q2', question: '还有什么补充？' },
+    ],
+  }, async () => { throw new Error('should not fall through') })
+  await waitFor(() => api.sent.some(item => item.text.includes('选择哪个方案')), 'first question')
+  api.push(textMessage('q-ctl-1', '2'))
+  await waitFor(() => api.sent.some(item => item.text.includes('还有什么补充')), 'second question')
+  api.push(textMessage('q-ctl-2', '就按方案 B 做'))
+  const answer = await pending
+  assert.deepEqual(answer, {
+    answers: [
+      { id: 'q1', selected: ['方案 B'] },
+      { id: 'q2', selected: [], custom: '就按方案 B 做' },
+    ],
+  })
+  await waitFor(() => api.sent.some(item => item.text.includes('已收到回答')), 'answer acknowledgement')
+  assert.equal(bridge.pendingInteractions.size, 0)
+})
+
+test('a timed-out question stays answerable and is submitted through userQuestions.answer', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const api = makeApi()
+  const agent = { id: 'session-1' }
+  const submitted = []
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController: inertSessionController({
+      async wait({ signal }) {
+        return await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+      },
+    }),
+    workspaceRegistry: makeRegistry(),
+    logger: silentLogger,
+    api,
+    agents: { get: id => id === 'session-1' ? agent : undefined },
+    userQuestions: {
+      answer: (who, callId, answer) => {
+        submitted.push({ who, callId, answer })
+        return true
+      },
+    },
+  })
+  await writeState(root, baseState({ sessionId: 'session-1', workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  bridge.activeTaskSessionId = 'session-1'
+  const abort = new AbortController()
+  let rejected = false
+  const pending = bridge.handleQuestionRequest({
+    agent,
+    signal: abort.signal,
+    wait: { callId: 'call-timed', timed: true },
+    questions: [{ id: 'q', question: '要继续吗？', options: [{ label: '继续' }, { label: '停止' }] }],
+  }, async () => { throw new Error('should not fall through') })
+  pending.catch(() => { rejected = true })
+  await waitFor(() => api.sent.some(item => item.text.includes('要继续吗')), 'timed question prompt')
+  const timeout = Object.assign(new Error('ask_user_question timed out before the user answered'), { code: 'ASK_TIMED_OUT' })
+  abort.abort(timeout)
+  await waitFor(() => rejected, 'original question rejection')
+  assert.equal(bridge.pendingInteractions.size, 1)
+  api.push(textMessage('cont-1', '1'))
+  await waitFor(() => submitted.length === 1, 'continued answer submission')
+  assert.equal(submitted[0].who, agent)
+  assert.equal(submitted[0].callId, 'call-timed')
+  assert.deepEqual(submitted[0].answer, { answers: [{ id: 'q', selected: ['继续'] }] })
+  await waitFor(() => bridge.pendingInteractions.size === 0, 'continued question cleared')
+})
+
+test('numbered menu switches workspaces and sessions, reports status, stops and starts a new session', async t => {
+  const root = await tempRoot(t)
+  const ws1Dir = path.join(root, 'WeChat Bot')
+  const ws2Dir = path.join(root, 'Work')
+  await mkdir(ws1Dir, { recursive: true })
+  await mkdir(ws2Dir, { recursive: true })
+  const ws1 = {
+    id: 'ws-1', title: 'WeChat Bot', path: ws1Dir, sessionIds: ['session-a'],
+    async attachSession(id) { if (!this.sessionIds.includes(id)) this.sessionIds.push(id) },
+  }
+  const ws2 = {
+    id: 'ws-2', title: 'Work', path: ws2Dir, sessionIds: ['session-b', 'session-c'],
+    async attachSession(id) { if (!this.sessionIds.includes(id)) this.sessionIds.push(id) },
+  }
+  const registry = {
+    async create(dir) {
+      const found = [ws1, ws2].find(item => path.resolve(item.path) === path.resolve(dir))
+      if (!found) throw new Error('unknown workspace')
+      return found
+    },
+    get(id) { return [ws1, ws2].find(item => item.id === id) },
+    list() { return [ws1, ws2] },
+  }
+  const cancelled = []
+  const summaries = [
+    { sessionId: 'session-a', updatedAt: 100, running: false, projections: { values: { title: '旧会话 A' } } },
+    { sessionId: 'session-b', updatedAt: 200, running: false, projections: { values: { title: '电脑上的会话 B' } } },
+    { sessionId: 'session-c', updatedAt: 300, running: true, projections: { values: { title: '运行中的 C' } } },
+  ]
+  const sessionController = inertSessionController({
+    async list() { return { items: summaries } },
+    async cancel(request) { cancelled.push(request.sessionId); return { accepted: true } },
+  })
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: registry,
+    logger: silentLogger,
+    api,
+  })
+  await writeState(root, baseState({ sessionId: 'session-a', workspace: ws1Dir, workspaceId: 'ws-1', sessionsByWorkspace: { 'ws-1': 'session-a' } }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+
+  api.push(textMessage('menu-1', '菜单'))
+  await waitFor(() => api.sent.some(item => item.text.includes('1. 切换工作区')), 'main menu')
+  api.push(textMessage('menu-2', '1'))
+  await waitFor(() => api.sent.some(item => item.text.includes('Work') && item.text.includes('WeChat Bot（当前）')), 'workspace list')
+  api.push(textMessage('menu-3', '2'))
+  await waitFor(() => api.sent.some(item => item.text.includes('已切换到工作区「Work」')), 'workspace switch')
+  let persisted = await readState(root)
+  assert.equal(persisted.workspaceId, 'ws-2')
+  assert.equal(persisted.workspace, path.resolve(ws2Dir))
+  assert.equal(persisted.sessionId, null)
+
+  api.push(textMessage('menu-4', '切换会话'))
+  await waitFor(() => api.sent.some(item => item.text.includes('运行中的 C') && item.text.includes('电脑上的会话 B')), 'session list')
+  api.push(textMessage('menu-5', '2'))
+  await waitFor(() => api.sent.some(item => item.text.includes('已切换到会话「电脑上的会话 B')), 'session switch')
+  persisted = await readState(root)
+  assert.equal(persisted.sessionId, 'session-b')
+  assert.equal(persisted.sessionsByWorkspace['ws-2'], 'session-b')
+
+  api.push(textMessage('menu-6', '切换工作区'))
+  await waitFor(() => api.sent.filter(item => item.text.includes('2. Work')).length >= 2, 'second workspace list')
+  api.push(textMessage('menu-7', '1'))
+  await waitFor(() => api.sent.some(item => item.text.includes('已切换到工作区「WeChat Bot」')), 'switch back')
+  persisted = await readState(root)
+  assert.equal(persisted.sessionId, 'session-a')
+
+  api.push(textMessage('menu-8', '状态'))
+  await waitFor(() => api.sent.some(item => item.text.includes('当前会话：') && item.text.includes('统计：')), 'status')
+  api.push(textMessage('menu-9', '停止'))
+  await waitFor(() => cancelled.length === 1, 'stop cancel')
+  assert.equal(cancelled[0], 'session-a')
+  await waitFor(() => api.sent.some(item => item.text.includes('已请求停止当前任务')), 'stop acknowledgement')
+
+  api.push(textMessage('menu-10', '新会话'))
+  await waitFor(() => api.sent.some(item => item.text.includes('已解除当前会话绑定')), 'new session acknowledgement')
+  persisted = await readState(root)
+  assert.equal(persisted.sessionId, null)
+  assert.equal(persisted.sessionsByWorkspace['ws-1'], undefined)
+})
+
+test('new sessions apply the locally chosen permission preset', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const calls = []
+  const permissionPresets = {
+    catalog: () => ({
+      defaultPreset: 'danger-full-access',
+      options: [
+        { value: 'workspace-write', name: '工作区可写', description: '仅工作区可写' },
+        { value: 'read-only', name: '只读' },
+      ],
+    }),
+    setPreset(request) {
+      calls.push(request)
+      return { currentValue: request.preset }
+    },
+  }
+  const created = []
+  const sessionController = inertSessionController({
+    async create(request) { created.push(request); return { sessionId: 'session-new' } },
+    async wait() { return reply('已完成') },
+  })
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: makeRegistry(),
+    permissionPresets,
+    logger: silentLogger,
+    api,
+  })
+  await writeState(root, baseState({ workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  assert.equal(bridge.status().permission.options.length, 2)
+  assert.equal(bridge.status().permission.followingDefault, true)
+  await assert.rejects(() => bridge.setPermissionPreset('bogus'), error => error.code === 'INVALID_PERMISSION_PRESET')
+  const saved = await bridge.setPermissionPreset('workspace-write')
+  assert.equal(saved.permission.value, 'workspace-write')
+  api.push(textMessage('p-1', '工作区里改一下文件'))
+  await waitFor(() => api.sent.some(item => item.text === '已完成'), 'reply after preset')
+  assert.equal(created.length, 1)
+  assert.deepEqual(calls, [{ sessionId: 'session-new', preset: 'workspace-write' }])
+  const reset = await bridge.setPermissionPreset('')
+  assert.equal(reset.permission.followingDefault, true)
+  assert.equal(reset.permission.value, '')
+})
+
+test('a slow task sends a processing acknowledgement before the final reply', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const sessionController = inertSessionController({
+    async wait() {
+      await wait(80)
+      return reply('最终结果')
+    },
+  })
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: makeRegistry(),
+    logger: silentLogger,
+    api,
+    progressDelayMs: 15,
+  })
+  await writeState(root, baseState({ sessionId: 'session-a', workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  api.push(textMessage('slow-1', '做一件慢一点的事'))
+  await waitFor(() => api.sent.length >= 2, 'ack and final reply')
+  assert.equal(api.sent[0].text, '已收到，正在处理，请稍候…')
+  assert.equal(api.sent[1].text, '最终结果')
 })

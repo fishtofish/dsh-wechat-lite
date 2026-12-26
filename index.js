@@ -56,8 +56,18 @@ export function apply(ctx) {
     credentials: ctx.credentials,
     sessionController: ctx.sessionController,
     workspaceRegistry: ctx.workspaceRegistry,
+    permissionPresets: ctx.get('permissionPresets'),
+    userQuestions: ctx.get('userQuestions'),
+    agents: ctx.get('agents'),
     logger: ctx.logger ?? console,
   })
+
+  // Claim approval/question waterfall requests only for a Session that the
+  // WeChat bridge is actively driving. Other Sessions still fall through to
+  // the DSH desktop UI. `prepend` keeps this answerer ahead of the browser's
+  // remote event consumer so phone-only operation does not wait for the GUI.
+  ctx.on('approval/request', (request, next) => bridge.handleApprovalRequest(request, next), { prepend: true })
+  ctx.on('user-questions/request', (request, next) => bridge.handleQuestionRequest(request, next), { prepend: true })
 
   ctx.effect(
     () => {
@@ -134,6 +144,9 @@ export function apply(ctx) {
               break
             case '/workspace':
               state = await bridge.setWorkspace(typeof payload.path === 'string' ? payload.path : '')
+              break
+            case '/permission':
+              state = await bridge.setPermissionPreset(typeof payload.preset === 'string' ? payload.preset : '')
               break
             case '/session/new':
               state = await bridge.resetSession()

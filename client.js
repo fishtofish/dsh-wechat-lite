@@ -67,6 +67,10 @@ window.__ModuleLoader__.load({
       sessionNone: '尚未创建。发送第一条微信消息后会自动创建并绑定。',
       sessionHint: '微信消息会续接这个会话；在右侧 DSH 中也能看到同一条对话。',
       actionNewSession: '开启新会话',
+      permissionTitle: '新会话默认权限',
+      permissionHint: '只影响之后通过微信新建的 DSH 会话，不改当前会话。建议选择「工作区可写」或「只读」；聊天里不提供改权限的命令。',
+      permissionDefaultOption: '跟随 DSH 默认',
+      permissionSave: '保存权限预设',
       statsTitle: '运行统计',
       statReceived: '已收消息',
       statReplied: '已回复',
@@ -148,6 +152,10 @@ window.__ModuleLoader__.load({
       sessionNone: 'Not created yet. The first WeChat message creates and binds one automatically.',
       sessionHint: 'WeChat continues this Session, and you can also see the same conversation in DSH.',
       actionNewSession: 'Start a new Session',
+      permissionTitle: 'Default permission for new Sessions',
+      permissionHint: 'Applies only to new DSH Sessions created from WeChat, never changes the current Session. Workspace-write or read-only is recommended; changing permissions from chat is intentionally not supported.',
+      permissionDefaultOption: 'Follow DSH default',
+      permissionSave: 'Save permission preset',
       statsTitle: 'Activity',
       statReceived: 'Received',
       statReplied: 'Replied',
@@ -425,7 +433,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function BoundView({ data, d, language, busy, run, confirmRemove, setConfirmRemove, workspaceRef }) {
+    function BoundView({ data, d, language, busy, run, confirmRemove, setConfirmRemove, workspaceRef, permissionChoice, setPermissionChoice }) {
       const disabled = Boolean(busy) || Boolean(data.busy)
       const connection = data.connection
       const connected = connection.state === 'connected'
@@ -531,6 +539,41 @@ window.__ModuleLoader__.load({
             ? h('code', { className: 'dshwb-session-id' }, data.sessionId)
             : h('p', { className: 'dshwb-body-copy' }, d.sessionNone),
           h('p', { className: 'dshwb-muted dshwb-session-hint' }, d.sessionHint),
+        ),
+
+        h('div', { className: 'dshwb-card' },
+          h('div', { className: 'dshwb-section-head' },
+            h('h3', { className: 'dshwb-card-title' }, d.permissionTitle),
+          ),
+          h('p', { className: 'dshwb-body-copy' }, d.permissionHint),
+          h('div', { className: 'dshwb-action-cluster', style: { marginTop: '10px' } },
+            (() => {
+              const permission = data.permission || { options: [], value: '' }
+              const options = Array.isArray(permission.options) ? permission.options : []
+              const known = options.some(option => option.value === permissionChoice)
+              return h('select', {
+                className: 'dshwb-input',
+                style: { flex: '1 1 240px', maxWidth: '340px' },
+                'aria-label': d.permissionTitle,
+                value: permissionChoice,
+                disabled,
+                onChange: event => setPermissionChoice(event.target.value),
+              },
+                h('option', { value: '' }, d.permissionDefaultOption),
+                ...options.map(option => h('option', { key: option.value, value: option.value },
+                  option.description ? `${option.name || option.value} — ${option.description}` : (option.name || option.value))),
+                permissionChoice && !known
+                  ? h('option', { value: permissionChoice }, permissionChoice)
+                  : null,
+              )
+            })(),
+            h('button', {
+              type: 'button',
+              className: 'dshwb-btn dshwb-btn-primary',
+              disabled: disabled || permissionChoice === (data.permission?.value ?? ''),
+              onClick: () => run('permission', () => request('permission', { method: 'POST', body: { preset: permissionChoice } })),
+            }, d.permissionSave),
+          ),
         ),
 
         data.lastError && data.lastError !== connectionError && h(Note, { tone: 'error' },
@@ -683,9 +726,13 @@ window.__ModuleLoader__.load({
       const [actionError, setActionError] = useState(null)
       const [code, setCode] = useState('')
       const [confirmRemove, setConfirmRemove] = useState(false)
+      const [permissionChoice, setPermissionChoice] = useState('')
       const workspaceRef = useRef(null)
       const aliveRef = useRef(true)
       useEffect(() => () => { aliveRef.current = false }, [])
+      useEffect(() => {
+        if (data?.permission) setPermissionChoice(data.permission.value ?? '')
+      }, [data?.permission?.value])
 
       const run = useCallback(async (name, operation) => {
         setBusy(name)
@@ -750,6 +797,7 @@ window.__ModuleLoader__.load({
           : h(BoundView, {
               data, d, language, busy, run,
               confirmRemove, setConfirmRemove, workspaceRef,
+              permissionChoice, setPermissionChoice,
             }),
       ))
     }

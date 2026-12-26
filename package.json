@@ -1,7 +1,7 @@
 {
   "name": "dsh-wechat-lite",
-  "version": "0.2.0",
-  "description": "A minimal, text-only WeChat ClawBot bridge for DeepSeek Harness: one paired owner, automatic workspace grouping and deleted-session recovery.",
+  "version": "0.3.0",
+  "description": "A minimal, text-only WeChat ClawBot bridge for DeepSeek Harness: one paired owner, remote single-request approvals and questions, numbered menu switching, workspace grouping and deleted-session recovery.",
   "license": "MIT",
   "author": "jxy52",
   "repository": {

@@ -7,7 +7,7 @@
 | 项目 | 值 |
 |---|---|
 | npm 包名 | `dsh-wechat-lite` |
-| 当前版本 | `0.2.0` |
+| 当前版本 | `0.3.0` |
 | 许可证 | MIT |
 | 仓库地址（假设） | `https://github.com/jxy52/dsh-wechat-lite` |
 | 市场条目分类 | `remote` |
@@ -24,6 +24,7 @@
 - `v0.1.0`：原始 0.1.0 便携版基线
 - `v0.1.1`：工作区归组、删除会话自动重建、路径校验加固、8 项离线测试
 - `v0.2.0`：公开发布整理（包名、元数据、MIT、README、发布与对比文档）
+- `v0.3.0`：远程单次审批/提问回答、数字菜单切换工作区与会话、处理中确认、发送重试、本机新会话权限预设
 
 发布时由你本人登录 GitHub 并创建一个公开仓库 `dsh-wechat-lite`，然后执行：
 
@@ -41,7 +42,7 @@ git push origin --tags
 
 - `Description`：与 `package.json` 的 `description` 保持一致；
 - Topics：`deepseek`、`dsh-plugin`、`wechat`、`clawbot`、`ilink`；
-- 发布一个 GitHub Release，标签 `v0.2.0`，附上便携 zip 和简短更新说明；
+- 发布一个 GitHub Release，标签 `v0.3.0`，附上便携 zip / `.tgz` 和简短更新说明；
 - 在 **Settings → General → Features** 确认 Discussions 按需开启，便于市场评论。
 
 **注意**：按 [awesome-dsh-plugin 发布指南](https://awesome-dsh-plugin.com/zh/guides/how-to-publish-dsh-plugin/) 的最低门槛，公开 GitHub 仓库需要创建满 1 天后才提交上架 PR。
@@ -84,7 +85,7 @@ npm publish
 - [x] `engines.dsh` 为 `^0.3.0-rc.5`，与当前运行版本一致
 - [x] `dsh.bundle.patch`、`dsh.client`、`cordis.patch.yml` 与包名一致
 - [x] README 面向公众重写，说明前提、功能边界与安全提示
-- [x] 8 项离线测试通过，便携 zip 已重新打包
+- [x] 14 项离线测试通过，便携 zip / npm tgz 已重新打包
 - [ ] 确认 GitHub 用户名并上传公开仓库（需要你的 GitHub 账号）
 - [ ] 发布 npm 包（需要你的 npm 账号）
 - [ ] 仓库公开满 1 天后提交 awesome-dsh-plugin PR

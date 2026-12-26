@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "WeChat bridge",
-    "description": "Connects a personal WeChat bot, bound by QR scan, to a DSH Session. Only the account that scanned the code may send messages; each message continues one DSH Session and receives its final text reply. Open Settings → WeChat bridge to generate the QR code, inspect connection status, choose a workspace, or start a new Session. Text and WeChat-transcribed voice only; no images, files, or remote approvals. The WeChat account must have Tencent's WeChat bot entry."
+    "description": "Connects a personal WeChat bot, bound by QR scan, to a DSH Session. Only the paired account may send messages. Approve a single request or answer questions with numbered WeChat replies, switch registered workspaces or existing Sessions through a numbered menu, and receive the final text reply; deleted Sessions are recreated automatically on the next message. Open Settings → WeChat bridge for the QR code, connection status, workspace, default permission for new Sessions and Session controls. Text and WeChat-transcribed voice only; no images, files or group chats. The WeChat account must have Tencent's WeChat bot entry."
   }
 }
