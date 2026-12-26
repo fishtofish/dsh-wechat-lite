@@ -13,7 +13,7 @@ import { safeErrorMessage } from './lib/helpers.js'
 export { BridgeError, WechatBridge }
 
 export const name = 'dsh-wechat-bridge'
-export const inject = ['webServer', 'credentials', 'sessionController']
+export const inject = ['webServer', 'credentials', 'sessionController', 'workspaceRegistry']
 
 const API_PREFIX = '/wechat-bridge/api'
 const MAX_BODY_BYTES = 16 * 1024
@@ -55,6 +55,7 @@ export function apply(ctx) {
     home,
     credentials: ctx.credentials,
     sessionController: ctx.sessionController,
+    workspaceRegistry: ctx.workspaceRegistry,
     logger: ctx.logger ?? console,
   })
 
