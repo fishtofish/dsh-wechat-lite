@@ -1,7 +1,7 @@
 {
   "name": "dsh-wechat-lite",
-  "version": "0.3.0",
-  "description": "A minimal, text-only WeChat ClawBot bridge for DeepSeek Harness: one paired owner, remote single-request approvals and questions, numbered menu switching, workspace grouping and deleted-session recovery.",
+  "version": "0.5.0",
+  "description": "A compact personal WeChat ClawBot bridge for DeepSeek Harness: text, images and files in both directions, remote single-request approvals and questions, numbered menu switching, workspace grouping and deleted-session recovery.",
   "license": "MIT",
   "author": "jxy52",
   "repository": {
@@ -48,7 +48,7 @@
   },
   "scripts": {
     "test": "node --test test/bridge.test.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/ilink.js && node --check lib/store.js && node --check lib/bridge.js && node --check lib/helpers.js && node --check test/bridge.test.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/ilink.js && node --check lib/store.js && node --check lib/bridge.js && node --check lib/helpers.js && node --check lib/media.js && node --check test/bridge.test.mjs",
     "prepack": "node --test test/bridge.test.mjs"
   },
   "dependencies": {

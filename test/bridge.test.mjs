@@ -1,9 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { WechatBridge } from '../lib/bridge.js'
+import { createIlinkClient } from '../lib/ilink.js'
+import {
+  aesEcbPaddedSize,
+  decryptEcb,
+  detectImageMediaType,
+  downloadWeixinMedia,
+  encryptEcb,
+  parseWeixinMessage,
+  safeFileName,
+  weixinDownloadUrl,
+  weixinUploadUrl,
+} from '../lib/media.js'
 
 const silentLogger = { info() {}, warn() {}, error() {} }
 const credentials = {
@@ -94,6 +107,7 @@ function makeApi(messages = []) {
   let seq = 0
   const api = {
     sent: [],
+    sentMedia: [],
     async notifyStart() {},
     async notifyStop() {},
     getUpdates({ signal }) {
@@ -130,6 +144,10 @@ function makeApi(messages = []) {
     async sendText(args) {
       api.sent.push(args)
       return { ret: 0 }
+    },
+    async sendMedia(args) {
+      api.sentMedia.push(args)
+      return { messageId: 'media-1', kind: args.kind, fileName: args.fileName, bytes: args.bytes.byteLength }
     },
   }
   return api
@@ -831,4 +849,377 @@ test('a slow task sends a processing acknowledgement before the final reply', as
   await waitFor(() => api.sent.length >= 2, 'ack and final reply')
   assert.equal(api.sent[0].text, '已收到，正在处理，请稍候…')
   assert.equal(api.sent[1].text, '最终结果')
+})
+
+// ---------------------------------------------------------------------------
+// 0.5.0 media
+// ---------------------------------------------------------------------------
+
+const PNG_BYTES = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.from('fake-png-payload'),
+])
+
+function mediaMessage(id, { text, images = [], files = [] } = {}) {
+  const itemList = []
+  if (text) itemList.push({ type: 1, text_item: { text } })
+  for (const image of images) {
+    itemList.push({
+      type: 2,
+      image_item: { aeskey: image.key.toString('hex'), media: { encrypt_query_param: image.param } },
+    })
+  }
+  for (const file of files) {
+    itemList.push({
+      type: 4,
+      file_item: {
+        file_name: file.name,
+        len: String(file.bytes.length),
+        aeskey: file.key.toString('hex'),
+        media: { encrypt_query_param: file.param },
+      },
+    })
+  }
+  return { message_id: id, message_type: 1, from_user_id: 'owner-1', context_token: 'ctx', item_list: itemList }
+}
+
+function cdnFetch(table) {
+  const calls = []
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(String(url))
+    const parsed = new URL(String(url))
+    const param = parsed.searchParams.get('encrypted_query_param')
+    const entry = table[param]
+    if (!entry) return new Response('not found', { status: 404 })
+    const ciphertext = encryptEcb(Buffer.from(entry.bytes), entry.key)
+    return new Response(ciphertext, {
+      status: 200,
+      headers: { 'content-length': String(ciphertext.length) },
+    })
+  }
+  return { fetchImpl, calls }
+}
+
+test('media helpers encrypt/decrypt, allow-list URLs, sanitize names and parse messages', () => {
+  const key = randomBytes(16)
+  const plain = Buffer.from('hello wechat media')
+  const cipher = encryptEcb(plain, key)
+  assert.equal(cipher.length, aesEcbPaddedSize(plain.length))
+  assert.deepEqual(decryptEcb(cipher, key), plain)
+  assert.equal(detectImageMediaType(PNG_BYTES), 'image/png')
+  assert.equal(detectImageMediaType(Buffer.from('plain text')), null)
+  assert.equal(safeFileName('..\\..\\a:b?.txt'), 'a_b_.txt')
+  assert.equal(safeFileName('...'), 'wechat-file')
+  assert.throws(() => weixinDownloadUrl({ full_url: 'https://evil.example/c2c/download' }), /不受信任/)
+  assert.ok(weixinDownloadUrl({ encrypt_query_param: 'abc' }).startsWith('https://novac2c.cdn.weixin.qq.com/c2c/download?encrypted_query_param=abc'))
+  assert.throws(() => weixinUploadUrl('https://evil.example/c2c/upload'), /不受信任/)
+  assert.ok(weixinUploadUrl('https://novac2c.cdn.weixin.qq.com/c2c/upload?x=1') instanceof URL)
+
+  const parsed = parseWeixinMessage(mediaMessage('parse-1', {
+    text: '  看附件  ',
+    images: [{ param: 'p1', key }],
+    files: [{ param: 'p2', key, name: '..\\报告.txt', bytes: Buffer.from('abc') }],
+  }))
+  assert.equal(parsed.text, '看附件')
+  assert.equal(parsed.media.length, 2)
+  assert.deepEqual(parsed.media.map(item => item.kind), ['image', 'file'])
+  assert.equal(parsed.media[1].fileName, '报告.txt')
+  assert.equal(parsed.media[1].size, 3)
+  assert.equal(parsed.media[0].aeskey, key.toString('hex'))
+  assert.equal(parsed.unsupportedCount, 0)
+  const unsupported = parseWeixinMessage({ item_list: [{ type: 5, video_item: {} }] })
+  assert.equal(unsupported.unsupportedCount, 1)
+  assert.equal(unsupported.media.length, 0)
+})
+
+test('downloadWeixinMedia rejects untrusted URLs and oversized payloads, and decrypts valid media', async () => {
+  const key = randomBytes(16)
+  const bytes = Buffer.from('hello media')
+  await assert.rejects(
+    () => downloadWeixinMedia({ aeskey: key.toString('hex'), media: { full_url: 'https://evil.example/c2c/download?x=1' } }, { maxBytes: 100 }),
+    /不受信任/,
+  )
+  const cdn = cdnFetch({ p: { bytes, key } })
+  await assert.rejects(
+    () => downloadWeixinMedia({ aeskey: key.toString('hex'), media: { encrypt_query_param: 'p' } }, { fetchImpl: cdn.fetchImpl, maxBytes: 2 }),
+    /大小限制/,
+  )
+  const downloaded = await downloadWeixinMedia(
+    { aeskey: key.toString('hex'), media: { encrypt_query_param: 'p' } },
+    { fetchImpl: cdn.fetchImpl, maxBytes: 100 },
+  )
+  assert.deepEqual(downloaded, bytes)
+})
+
+test('inbound image and file are downloaded, saved and attached as DSH receipts', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const fileBytes = Buffer.from('季度报告内容\n')
+  const imageKey = randomBytes(16)
+  const fileKey = randomBytes(16)
+  const cdn = cdnFetch({
+    img1: { bytes: PNG_BYTES, key: imageKey },
+    file1: { bytes: fileBytes, key: fileKey },
+  })
+  const uploads = { images: [], files: [] }
+  const fileUploads = {
+    async uploadImageStream(request) {
+      let bytes = 0
+      for await (const chunk of request.data) bytes += chunk.byteLength
+      uploads.images.push({ sessionId: request.sessionId, mediaType: request.mediaType, name: request.name, bytes })
+      return { receiptId: 'receipt-img-1', image: { mediaType: request.mediaType, bytes } }
+    },
+    async uploadStream(request) {
+      const chunks = []
+      for await (const chunk of request.data) chunks.push(Buffer.from(chunk))
+      const bytes = Buffer.concat(chunks)
+      uploads.files.push({ sessionId: request.sessionId, name: request.name, bytes: bytes.length, data: bytes.toString('utf8') })
+      return { receiptId: 'receipt-file-1', file: { name: request.name, bytes: bytes.length } }
+    },
+  }
+  const prompts = []
+  const sessionController = inertSessionController({
+    async create() { return { sessionId: 'session-media' } },
+    async prompt(request) { prompts.push(request); return { accepted: true } },
+    async wait() { return reply('已处理图片和文件') },
+  })
+  const api = makeApi([mediaMessage('media-1', {
+    text: '帮我看一下这两个附件',
+    images: [{ param: 'img1', key: imageKey }],
+    files: [{ param: 'file1', key: fileKey, name: '季度报告.txt', bytes: fileBytes }],
+  })])
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: makeRegistry(),
+    fileUploads,
+    attachments: {
+      imageLimits: {
+        maxImageBytes: 1024 * 1024,
+        maxImagesPerMessage: 4,
+        mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
+      },
+    },
+    mediaFetch: cdn.fetchImpl,
+    logger: silentLogger,
+    api,
+  })
+  await writeState(root, baseState({ workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  await waitFor(() => api.sent.some(item => item.text === '已处理图片和文件'), 'media reply')
+
+  assert.equal(prompts.length, 1)
+  const content = prompts[0].content
+  assert.equal(content[0].type, 'text')
+  assert.match(content[0].text, /帮我看一下这两个附件/)
+  assert.match(content[0].text, /微信附件/)
+  assert.match(content[0].text, /季度报告\.txt/)
+  assert.deepEqual(content.slice(1).map(part => part.receiptId), ['receipt-img-1', 'receipt-file-1'])
+  assert.ok(content.slice(1).every(part => part.type === 'file'))
+  assert.deepEqual(uploads.images.map(item => ({
+    sessionId: item.sessionId, mediaType: item.mediaType, bytes: item.bytes,
+  })), [{ sessionId: 'session-media', mediaType: 'image/png', bytes: PNG_BYTES.length }])
+  assert.ok(uploads.images[0].name.endsWith('.png'))
+  assert.deepEqual(uploads.files.map(item => ({
+    sessionId: item.sessionId, name: item.name, bytes: item.bytes, data: item.data,
+  })), [{
+    sessionId: 'session-media', name: '季度报告.txt', bytes: fileBytes.length, data: fileBytes.toString('utf8'),
+  }])
+
+  const inbox = path.join(workspace, 'wechat-inbox')
+  const dateDir = (await readdir(inbox))[0]
+  const saved = await readdir(path.join(inbox, dateDir))
+  assert.equal(saved.length, 2)
+  const savedImage = saved.find(name => name.endsWith('.png'))
+  const savedText = saved.find(name => name.endsWith('.txt'))
+  assert.ok(savedImage && savedText)
+  assert.deepEqual(await readFile(path.join(inbox, dateDir, savedImage)), PNG_BYTES)
+  assert.equal(await readFile(path.join(inbox, dateDir, savedText), 'utf8'), fileBytes.toString('utf8'))
+})
+
+test('inbound file falls back to a workspace path when DSH file uploads are unavailable', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const bytes = Buffer.from('notes from wechat')
+  const key = randomBytes(16)
+  const cdn = cdnFetch({ f1: { bytes, key } })
+  const prompts = []
+  const sessionController = inertSessionController({
+    async create() { return { sessionId: 'session-fallback-media' } },
+    async prompt(request) { prompts.push(request); return { accepted: true } },
+    async wait() { return reply('文件已保存，我会读取工作区里的副本。') },
+  })
+  const api = makeApi([mediaMessage('media-fb-1', {
+    files: [{ param: 'f1', key, name: 'notes.txt', bytes }],
+  })])
+  const bridge = new WechatBridge({
+    home: root, credentials, sessionController, workspaceRegistry: makeRegistry(),
+    logger: silentLogger, api, mediaFetch: cdn.fetchImpl,
+  })
+  await writeState(root, baseState({ workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  await waitFor(() => api.sent.some(item => item.text.includes('文件已保存')), 'fallback reply')
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].content.length, 1)
+  assert.match(prompts[0].content[0].text, /notes\.txt/)
+  assert.match(prompts[0].content[0].text, /wechat-inbox\//)
+})
+
+test('outbound owner commands and the tool send workspace files/images and reject escapes', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(path.join(workspace, 'out'), { recursive: true })
+  await writeFile(path.join(workspace, 'out', 'report.txt'), '报告结果')
+  await writeFile(path.join(workspace, 'out', 'pic.png'), PNG_BYTES)
+  await writeFile(path.join(root, 'outside.txt'), 'secret')
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root, credentials, sessionController: inertSessionController(),
+    workspaceRegistry: makeRegistry(), logger: silentLogger, api,
+  })
+  await writeState(root, baseState({ sessionId: 'session-1', workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+
+  api.push(textMessage('out-1', '发送文件 out/report.txt'))
+  await waitFor(() => api.sentMedia.length === 1, 'file sent')
+  assert.equal(api.sentMedia[0].kind, 'file')
+  assert.equal(api.sentMedia[0].fileName, 'report.txt')
+  assert.equal(Buffer.from(api.sentMedia[0].bytes).toString('utf8'), '报告结果')
+  assert.equal(api.sentMedia[0].toUserId, 'owner-1')
+  await waitFor(() => api.sent.some(item => item.text === '已发送文件「report.txt」。'), 'file ack')
+
+  api.push(textMessage('out-2', '发图 out/pic.png'))
+  await waitFor(() => api.sentMedia.length === 2, 'image sent')
+  assert.equal(api.sentMedia[1].kind, 'image')
+  assert.equal(api.sentMedia[1].fileName, 'pic.png')
+  assert.deepEqual(Buffer.from(api.sentMedia[1].bytes), PNG_BYTES)
+  await waitFor(() => api.sent.some(item => item.text === '已发送图片「pic.png」。'), 'image ack')
+
+  api.push(textMessage('out-3', '发送文件 ../outside.txt'))
+  await waitFor(() => api.sent.some(item => item.text.includes('发送失败') && item.text.includes('只能发送当前工作区内的文件')), 'outside rejected')
+  assert.equal(api.sentMedia.length, 2)
+
+  api.push(textMessage('out-4', '发送图片 out/report.txt'))
+  await waitFor(() => api.sent.some(item => item.text.includes('不是支持的图片格式')), 'forced image rejected')
+  assert.equal(api.sentMedia.length, 2)
+
+  const result = await bridge.sendWorkspaceMediaToOwner('session-1', 'out/pic.png', { caption: '图片做好了' })
+  assert.deepEqual({
+    kind: result.kind, fileName: result.fileName, bytes: result.bytes, relativePath: result.relativePath,
+  }, { kind: 'image', fileName: 'pic.png', bytes: PNG_BYTES.length, relativePath: 'out/pic.png' })
+  await waitFor(() => api.sentMedia.length === 3, 'tool media sent')
+  assert.equal(api.sentMedia[2].kind, 'image')
+  assert.ok(api.sent.some(item => item.text === '图片做好了'))
+  await assert.rejects(() => bridge.sendWorkspaceMediaToOwner('other-session', 'out/pic.png'), /只能在当前绑定微信的会话中使用/)
+  await assert.rejects(() => bridge.sendWorkspaceMediaToOwner('session-1', '../outside.txt'), /只能发送当前工作区内的文件/)
+})
+
+test('iLink sendMedia performs getuploadurl, encrypted CDN upload and media sendmessage', async () => {
+  const calls = []
+  let uploadBody = null
+  let uploadHeaders = null
+  let aeskeyHex = null
+  const fetchImpl = async (url, init = {}) => {
+    const href = String(url)
+    calls.push({ href, init })
+    if (href.includes('/ilink/bot/getuploadurl')) {
+      aeskeyHex = JSON.parse(init.body).aeskey
+      return new Response(JSON.stringify({ upload_param: 'up-param' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (href.includes('/ilink/bot/sendmessage')) {
+      return new Response(JSON.stringify({ ret: 0 }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    throw new Error(`unexpected fetch ${href}`)
+  }
+  const uploadFetchImpl = async (url, init = {}) => {
+    calls.push({ href: String(url), init })
+    uploadBody = Buffer.from(init.body)
+    uploadHeaders = init.headers
+    return new Response(null, { status: 200, headers: { 'x-encrypted-param': 'download-param' } })
+  }
+  const client = createIlinkClient({ fetchImpl, uploadFetchImpl })
+  const result = await client.sendMedia({
+    baseUrl: 'https://ilinkai.weixin.qq.com/',
+    token: 'token-1',
+    toUserId: 'owner-1',
+    kind: 'image',
+    fileName: 'pic.png',
+    bytes: PNG_BYTES,
+    contextToken: 'ctx',
+    runId: 'run-1',
+  })
+  assert.equal(result.kind, 'image')
+  assert.equal(result.bytes, PNG_BYTES.length)
+  assert.equal(calls.length, 3)
+  const getUpload = JSON.parse(calls[0].init.body)
+  assert.equal(getUpload.media_type, 1)
+  assert.equal(getUpload.to_user_id, 'owner-1')
+  assert.equal(getUpload.rawsize, PNG_BYTES.length)
+  assert.equal(getUpload.filesize, aesEcbPaddedSize(PNG_BYTES.length))
+  assert.equal(getUpload.no_need_thumb, true)
+  assert.match(getUpload.rawfilemd5, /^[0-9a-f]{32}$/)
+  assert.equal(getUpload.filekey.length, 32)
+  assert.ok(calls[1].href.startsWith('https://novac2c.cdn.weixin.qq.com/c2c/upload?encrypted_query_param=up-param'))
+  assert.equal(calls[1].init.method, 'POST')
+  assert.equal(uploadHeaders['content-type'], 'application/octet-stream')
+  assert.equal(uploadHeaders['content-length'], String(aesEcbPaddedSize(PNG_BYTES.length)))
+  assert.deepEqual(decryptEcb(uploadBody, Buffer.from(aeskeyHex, 'hex')), PNG_BYTES)
+  const sent = JSON.parse(calls[2].init.body).msg
+  assert.equal(sent.to_user_id, 'owner-1')
+  assert.equal(sent.item_list[0].type, 2)
+  assert.equal(sent.item_list[0].image_item.media.encrypt_query_param, 'download-param')
+  assert.equal(sent.item_list[0].image_item.mid_size, aesEcbPaddedSize(PNG_BYTES.length))
+  assert.equal(sent.context_token, 'ctx')
+
+  calls.length = 0
+  const fileBytes = Buffer.from('hello')
+  await client.sendMedia({
+    baseUrl: 'https://ilinkai.weixin.qq.com/',
+    token: 'token-1',
+    toUserId: 'owner-1',
+    kind: 'file',
+    fileName: 'report.txt',
+    bytes: fileBytes,
+  })
+  assert.equal(JSON.parse(calls[0].init.body).media_type, 3)
+  const fileItem = JSON.parse(calls[2].init.body).msg.item_list[0]
+  assert.equal(fileItem.type, 4)
+  assert.equal(fileItem.file_item.file_name, 'report.txt')
+  assert.equal(fileItem.file_item.len, '5')
+})
+
+test('iLink sendMedia rejects an untrusted upload_full_url before uploading', async () => {
+  let uploadCalled = false
+  const fetchImpl = async (url) => {
+    if (String(url).includes('/ilink/bot/getuploadurl')) {
+      return new Response(JSON.stringify({ upload_full_url: 'https://evil.example/c2c/upload' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      })
+    }
+    throw new Error('unexpected fetch')
+  }
+  const client = createIlinkClient({
+    fetchImpl,
+    uploadFetchImpl: async () => { uploadCalled = true; throw new Error('should not upload') },
+  })
+  await assert.rejects(
+    () => client.sendMedia({
+      baseUrl: 'https://ilinkai.weixin.qq.com/',
+      token: 'token-1',
+      toUserId: 'owner-1',
+      kind: 'file',
+      fileName: 'a.txt',
+      bytes: Buffer.from('x'),
+    }),
+    error => error.code === 'media-upload-failed' && /不受信任/.test(error.cause?.message ?? ''),
+  )
+  assert.equal(uploadCalled, false)
 })

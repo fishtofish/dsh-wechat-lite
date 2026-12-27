@@ -59,6 +59,8 @@ export function apply(ctx) {
     permissionPresets: ctx.get('permissionPresets'),
     userQuestions: ctx.get('userQuestions'),
     agents: ctx.get('agents'),
+    fileUploads: ctx.get('fileUploads'),
+    attachments: ctx.get('attachments'),
     logger: ctx.logger ?? console,
   })
 
@@ -68,6 +70,56 @@ export function apply(ctx) {
   // remote event consumer so phone-only operation does not wait for the GUI.
   ctx.on('approval/request', (request, next) => bridge.handleApprovalRequest(request, next), { prepend: true })
   ctx.on('user-questions/request', (request, next) => bridge.handleQuestionRequest(request, next), { prepend: true })
+
+  const tools = ctx.get('tools')
+  if (tools && typeof tools.register === 'function') {
+    ctx.effect(() => tools.register({
+      name: 'wechat_send_file',
+      description: 'Send one existing file or image from the current DSH workspace to the paired WeChat chat. Use only after the user asked to receive the file/image over WeChat or explicitly agreed. Only works in the Session currently bound to the WeChat bridge. Relative paths resolve from the Session workspace; paths outside the workspace are rejected.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Regular file inside the current workspace: absolute path or path relative to the workspace.' },
+          caption: { type: 'string', description: 'Optional short caption sent to WeChat before the media message.' },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: {
+          type: 'object',
+          properties: {
+            sent: { type: 'boolean' },
+            kind: { type: 'string', enum: ['image', 'file'] },
+            name: { type: 'string' },
+            bytes: { type: 'number' },
+            relativePath: { type: 'string' },
+          },
+          required: ['sent', 'kind', 'name', 'bytes', 'relativePath'],
+          additionalProperties: false,
+        },
+        render: (_args, value) => [{
+          type: 'text',
+          text: `已通过微信发送${value.kind === 'image' ? '图片' : '文件'}「${value.name}」（${value.bytes} 字节）。`,
+        }],
+      },
+      host: 'independent',
+      timeoutMs: 120_000,
+      async execute(args, exec) {
+        const input = args && typeof args === 'object' ? args : {}
+        if (typeof input.path !== 'string' || !input.path.trim()) throw new Error('path 必须是非空字符串。')
+        const caption = typeof input.caption === 'string' ? input.caption : ''
+        const result = await bridge.sendWorkspaceMediaToOwner(exec?.agent?.id, input.path, { caption })
+        return {
+          sent: true,
+          kind: result.kind,
+          name: result.fileName,
+          bytes: result.bytes,
+          relativePath: result.relativePath,
+        }
+      },
+    }), 'dsh-wechat-bridge: wechat_send_file media tool')
+  }
 
   ctx.effect(
     () => {
