@@ -108,6 +108,8 @@ function makeApi(messages = []) {
   const api = {
     sent: [],
     sentMedia: [],
+    typingCalls: [],
+    configCalls: [],
     async notifyStart() {},
     async notifyStop() {},
     getUpdates({ signal }) {
@@ -148,6 +150,14 @@ function makeApi(messages = []) {
     async sendMedia(args) {
       api.sentMedia.push(args)
       return { messageId: 'media-1', kind: args.kind, fileName: args.fileName, bytes: args.bytes.byteLength }
+    },
+    async getConfig(args) {
+      api.configCalls.push(args)
+      return { typingTicket: 'ticket-1' }
+    },
+    async sendTyping(args) {
+      api.typingCalls.push(args)
+      return true
     },
   }
   return api
@@ -1222,4 +1232,96 @@ test('iLink sendMedia rejects an untrusted upload_full_url before uploading', as
     error => error.code === 'media-upload-failed' && /不受信任/.test(error.cause?.message ?? ''),
   )
   assert.equal(uploadCalled, false)
+})
+
+test('WeChat shows typing indicator, quick acknowledgement, heartbeat and current tool phase', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const sessionController = inertSessionController({
+    async wait() {
+      await wait(260)
+      return reply('最终结果')
+    },
+  })
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: makeRegistry(),
+    logger: silentLogger,
+    api,
+    progressDelayMs: 10,
+    heartbeatMs: 25,
+  })
+  await writeState(root, baseState({ sessionId: 'session-a', workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  api.push(textMessage('progress-1', '帮我做一件慢一点的事'))
+  await waitFor(() => api.sent.some(item => item.text === '已收到，正在处理，请稍候…'), 'quick acknowledgement')
+  assert.equal(api.sent[0].text, '已收到，正在处理，请稍候…')
+  const toolResult = await bridge.handleToolExecution(
+    { agent: { id: 'session-a' }, name: 'pwsh' },
+    async () => { await wait(150); return { ok: true } },
+  )
+  assert.deepEqual(toolResult, { ok: true })
+  await waitFor(() => api.sent.some(item => item.text.includes('仍在处理中') && item.text.includes('正在执行工具：pwsh')), 'heartbeat with tool phase')
+  await waitFor(() => api.sent.some(item => item.text === '最终结果'), 'final reply')
+  assert.ok(api.configCalls.length >= 1)
+  assert.equal(api.configCalls[0].toUserId, 'owner-1')
+  assert.equal(api.configCalls[0].contextToken, 'ctx')
+  const activeTyping = api.typingCalls.filter(call => call.status === 1)
+  const stoppedTyping = api.typingCalls.filter(call => call.status === 2)
+  assert.ok(activeTyping.length >= 1, 'typing should start')
+  assert.ok(stoppedTyping.length >= 1, 'typing should stop before the final reply')
+  assert.ok(api.typingCalls.every(call => call.typingTicket === 'ticket-1' && call.toUserId === 'owner-1'))
+  assert.equal(api.sent.at(-1).text, '最终结果')
+})
+
+test('iLink getConfig and sendTyping use the expected typed protocol fields', async () => {
+  const calls = []
+  const fetchImpl = async (url, init = {}) => {
+    const href = String(url)
+    calls.push({ href, body: JSON.parse(init.body), init })
+    if (href.includes('/ilink/bot/getconfig')) {
+      return new Response(JSON.stringify({ ret: 0, typing_ticket: 'ticket-9' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (href.includes('/ilink/bot/sendtyping')) {
+      return new Response(JSON.stringify({ ret: 0 }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    throw new Error(`unexpected fetch ${href}`)
+  }
+  const client = createIlinkClient({ fetchImpl })
+  const config = await client.getConfig({
+    baseUrl: 'https://ilinkai.weixin.qq.com/',
+    token: 'token-1',
+    toUserId: 'owner-1',
+    contextToken: 'ctx',
+  })
+  assert.deepEqual(config, { typingTicket: 'ticket-9' })
+  assert.equal(calls[0].href, 'https://ilinkai.weixin.qq.com/ilink/bot/getconfig')
+  assert.equal(calls[0].body.ilink_user_id, 'owner-1')
+  assert.equal(calls[0].body.context_token, 'ctx')
+  await client.sendTyping({
+    baseUrl: 'https://ilinkai.weixin.qq.com/',
+    token: 'token-1',
+    toUserId: 'owner-1',
+    typingTicket: 'ticket-9',
+    status: 1,
+  })
+  assert.equal(calls[1].href, 'https://ilinkai.weixin.qq.com/ilink/bot/sendtyping')
+  assert.equal(calls[1].body.ilink_user_id, 'owner-1')
+  assert.equal(calls[1].body.typing_ticket, 'ticket-9')
+  assert.equal(calls[1].body.status, 1)
+  await client.sendTyping({
+    baseUrl: 'https://ilinkai.weixin.qq.com/',
+    token: 'token-1',
+    toUserId: 'owner-1',
+    typingTicket: 'ticket-9',
+    status: 2,
+  })
+  assert.equal(calls[2].body.status, 2)
 })

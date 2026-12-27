@@ -70,6 +70,7 @@ export function apply(ctx) {
   // remote event consumer so phone-only operation does not wait for the GUI.
   ctx.on('approval/request', (request, next) => bridge.handleApprovalRequest(request, next), { prepend: true })
   ctx.on('user-questions/request', (request, next) => bridge.handleQuestionRequest(request, next), { prepend: true })
+  ctx.on('tools/execute', (exec, next) => bridge.handleToolExecution(exec, next))
 
   const tools = ctx.get('tools')
   if (tools && typeof tools.register === 'function') {
