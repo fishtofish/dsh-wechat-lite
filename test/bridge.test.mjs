@@ -1360,7 +1360,8 @@ test('WeChat shows typing indicator, quick acknowledgement, heartbeat and curren
     logger: silentLogger,
     api,
     progressDelayMs: 10,
-    heartbeatMs: 25,
+    heartbeatScheduleMs: [25, 50, 100, 200],
+    heartbeatRepeatMs: 200,
   })
   await writeState(root, baseState({ sessionId: 'session-a', workspace }))
   await bridge.initialize()
@@ -1386,13 +1387,13 @@ test('WeChat shows typing indicator, quick acknowledgement, heartbeat and curren
   assert.equal(api.sent.at(-1).text, '最终结果')
 })
 
-test('progress heartbeats repeat at a fixed interval after acknowledgement', async t => {
+test('progress heartbeats follow the milestone schedule and repeat interval', async t => {
   const root = await tempRoot(t)
   const workspace = path.join(root, 'WeChat Bot')
   await mkdir(workspace, { recursive: true })
   const sessionController = inertSessionController({
     async wait() {
-      await wait(220)
+      await wait(240)
       return reply('最终结果')
     },
   })
@@ -1405,15 +1406,18 @@ test('progress heartbeats repeat at a fixed interval after acknowledgement', asy
     logger: silentLogger,
     api,
     progressDelayMs: 5,
-    heartbeatMs: 20,
+    heartbeatScheduleMs: [20, 40, 80],
+    heartbeatRepeatMs: 120,
   })
   await writeState(root, baseState({ sessionId: 'session-a', workspace }))
   await bridge.initialize()
   t.after(() => bridge.dispose())
-  api.push(textMessage('fixed-hb-1', '固定间隔心跳测试'))
-  await waitFor(() => api.sent.some(item => item.text === '最终结果'), 'fixed-interval heartbeat final reply')
+  api.push(textMessage('schedule-hb-1', '里程碑心跳测试'))
+  await waitFor(() => api.sent.some(item => item.text === '最终结果'), 'scheduled heartbeat final reply')
   const heartbeats = api.sent.filter(item => typeof item.text === 'string' && item.text.startsWith('仍在处理中'))
-  assert.ok(heartbeats.length >= 5, `expected fixed-interval heartbeats, got ${heartbeats.length}`)
+  // With due times 20, 40, 80, 200, 320 ms, a 240 ms task gets four
+  // heartbeats; a fixed 20 ms timer would have produced roughly eleven.
+  assert.ok(heartbeats.length >= 4 && heartbeats.length <= 5, `expected 4-5 scheduled heartbeats, got ${heartbeats.length}`)
   assert.ok(api.sent[0].text.includes('已收到，正在处理'))
   assert.equal(api.sent.at(-1).text, '最终结果')
 })

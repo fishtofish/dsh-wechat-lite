@@ -7,7 +7,7 @@
 | 项目 | 值 |
 |---|---|
 | npm 包名 | `dsh-wechat-lite` |
-| 当前版本 | `0.5.3` |
+| 当前版本 | `0.5.4` |
 | 许可证 | MIT |
 | 仓库地址（假设） | `https://github.com/jxy52/dsh-wechat-lite` |
 | 市场条目分类 | `remote` |
@@ -29,6 +29,7 @@
 - `v0.5.1`：微信端处理状态反馈（iLink 输入中状态、0.6 秒确认、定时心跳与当前工具阶段）
 - `v0.5.2`：修复删会话重建后的审批认领 bug；完成真实微信端全流程回归
 - `v0.5.3`：处理中心跳改为确认后固定约 15 秒一次；适配 DSH 0.4.0-rc.1 工作区环境 API
+- `v0.5.4`：心跳改为 30 秒/1 分钟/5 分钟/15 分钟/30 分钟/60 分钟、之后每小时一次
 
 发布时由你本人登录 GitHub 并创建一个公开仓库 `dsh-wechat-lite`，然后执行：
 
@@ -46,7 +47,7 @@ git push origin --tags
 
 - `Description`：与 `package.json` 的 `description` 保持一致；
 - Topics：`deepseek`、`dsh-plugin`、`wechat`、`clawbot`、`ilink`；
-- 发布一个 GitHub Release，标签 `v0.5.3`，附上便携 zip / `.tgz` 和简短更新说明；
+- 发布一个 GitHub Release，标签 `v0.5.4`，附上便携 zip / `.tgz` 和简短更新说明；
 - 在 **Settings → General → Features** 确认 Discussions 按需开启，便于市场评论。
 
 **注意**：按 [awesome-dsh-plugin 发布指南](https://awesome-dsh-plugin.com/zh/guides/how-to-publish-dsh-plugin/) 的最低门槛，公开 GitHub 仓库需要创建满 1 天后才提交上架 PR。
