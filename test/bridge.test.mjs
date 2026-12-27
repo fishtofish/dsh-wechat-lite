@@ -452,6 +452,63 @@ test('session disappearing before prompt admission is retried once in a fresh se
   }
 })
 
+test('approval is claimed after a deleted bound session is recreated during prompt admission', async t => {
+  const root = await tempRoot(t)
+  const wsDir = path.join(root, 'WeChat Bot')
+  await mkdir(wsDir, { recursive: true })
+  await writeState(root, baseState({ sessionId: 'session-old', workspace: wsDir }))
+  const registry = makeRegistry({ invalidSessions: ['session-old'] })
+  const calls = { create: [], prompt: [], wait: [], outcome: null, nextCalls: 0 }
+  let bridge
+  const sessionController = inertSessionController({
+    async create(request) {
+      calls.create.push(request)
+      registry.get(request.workspaceId)?.sessionIds.push('session-new')
+      return { sessionId: 'session-new' }
+    },
+    async state(request) {
+      return idleState(request.sessionId === 'session-new' ? 7 : 99)
+    },
+    async prompt(request) {
+      calls.prompt.push(request)
+      if (calls.prompt.length === 1) throw missingSession(request.sessionId)
+      return { accepted: true }
+    },
+    async wait(request) {
+      calls.wait.push(request)
+      calls.outcome = await bridge.handleApprovalRequest(
+        { agent: { id: request.sessionId }, toolName: 'pwsh', reason: '写入工作区外的文件' },
+        async () => { calls.nextCalls += 1; return 'rejected' },
+      )
+      return reply('审批处理完毕')
+    },
+  })
+  const api = makeApi([textMessage('m1', '删除旧会话后的审批测试')])
+  bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: registry,
+    logger: silentLogger,
+    api,
+  })
+  try {
+    await bridge.initialize()
+    await waitFor(() => api.sent.some(item => item.text.includes('需要你确认')), 'approval prompt for recreated session')
+    assert.equal(calls.prompt.length, 2)
+    assert.equal(calls.prompt[1].sessionId, 'session-new')
+    assert.equal(calls.wait[0].sessionId, 'session-new')
+    assert.ok(api.sent.some(item => item.text.includes('操作：pwsh')))
+    api.push(textMessage('ctl-1', '1'))
+    await waitFor(() => api.sent.some(item => item.text === '审批处理完毕'), 'final reply after approval')
+    assert.equal(calls.outcome, 'allowed-once')
+    assert.equal(calls.nextCalls, 0)
+    assert.equal((await readState(root)).sessionId, 'session-new')
+  } finally {
+    await bridge.dispose()
+  }
+})
+
 test('unrelated errors still surface and do not recreate the session', async t => {
   const root = await tempRoot(t)
   const wsDir = path.join(root, 'WeChat Bot')

@@ -38,7 +38,7 @@ A compact personal WeChat ClawBot bridge for DeepSeek Harness with text, images 
 
 ### 便携 zip（当前推荐）
 
-从 Releases 或项目发布页下载 `dsh-wechat-lite-0.5.1-portable.zip`，解压到任意固定目录（不要只在压缩包里运行），然后在 DSH 打开 **插件 → 添加插件**，选择解压出的 `dsh-wechat-lite` 文件夹（里面应直接看到 `package.json`、`index.js`、`client.js`、`node_modules`）。按提示重载 DSH。
+从 Releases 或项目发布页下载 `dsh-wechat-lite-0.5.2-portable.zip`，解压到任意固定目录（不要只在压缩包里运行），然后在 DSH 打开 **插件 → 添加插件**，选择解压出的 `dsh-wechat-lite` 文件夹（里面应直接看到 `package.json`、`index.js`、`client.js`、`node_modules`）。按提示重载 DSH。
 
 便携 zip 已包含运行所需的 `qrcode` 依赖，也包含可离线运行的测试。
 
@@ -117,6 +117,7 @@ dsh plugin --profile desktop add github:jxy52/dsh-wechat-lite
 - 每台电脑、每个微信私聊对应独立的状态与凭据，不会随源码仓库分发。
 - 收到的文件可能含恶意内容或提示词注入；插件只负责下载和交给 DSH，不会执行文件内容。请勿在微信里发送敏感凭据；`wechat-inbox/` 副本和 DSH 附件存储都会保留媒体，需自行清理。
 - 发送媒体时只按明确的微信指令或 `wechat_send_file` 工具调用发送，不会自动扫描并发送工作区文件；所有 CDN 下载/上传地址都做 HTTPS + 微信域名白名单校验。
+- Windows 上如果 `workspace-write` 首次写入工作区就报“访问被拒绝 / Win32 错误 5”，是 DSH 沙箱对工作区目录的 ACL 授权问题（不是插件逻辑）；可用 DSH 的 `diagnose-windows-sandbox-acl` 修复该目录 ACL。本机已验证的 `E:\DSH\WeChat Bot` 修复备份/报告在 `E:\DSH\WeChat Bot-acl-recovery`。
 
 ## 当前边界
 
@@ -147,9 +148,9 @@ node --check lib/helpers.js
 node --check lib/media.js
 ```
 
-有 npm 时也可以使用 `npm test`、`npm run check`。**23 项**离线测试覆盖工作区归组/删会话恢复、路径校验、远程审批/问答、数字菜单、权限预设、处理中确认/心跳/工具阶段/输入中状态，以及媒体加解密/URL 白名单/大小限制、入站图片与文件保存+DSH receipt、无附件服务回退、出站命令与工具路径限制、iLink 加密上传与媒体消息协议。
+有 npm 时也可以使用 `npm test`、`npm run check`。**24 项**离线测试覆盖工作区归组/删会话恢复、删会话重建后的审批认领回归、路径校验、远程审批/问答、数字菜单、权限预设、处理中确认/心跳/工具阶段/输入中状态，以及媒体加解密/URL 白名单/大小限制、入站图片与文件保存+DSH receipt、无附件服务回退、出站命令与工具路径限制、iLink 加密上传与媒体消息协议。
 
-真实扫码与真实微信消息需要在安装了插件的 DSH 中由你的微信账号完成；0.1.1 已在 DSH 0.3.0-rc.5 + 微信 ClawBot 上验证扫码绑定、文字收发、工作区自动归组和删除当前会话后自动新建会话；0.3.0 的远程审批/菜单与 0.5.0 的图片/文件收发目前只通过了离线模拟测试，**真实微信收发媒体需要你实测确认**。
+真实扫码与真实微信消息已由本机绑定账号在 DSH 0.3.0-rc.5 + 微信 ClawBot 上完成真机验证（2026-12-27）：扫码绑定、文字收发、工作区归组、删除会话续接与删会话后审批认领；微信发图片/发文件（下载、解密、保存 `wechat-inbox` 并交给 DSH）；微信指令和 `wechat_send_file` 工具发图片/文件及越界拒绝；微信端审批拒绝与仅本次同意；`ask_user_question` 单题数字回答；数字菜单切换工作区/已有会话、状态、停止和新会话；处理中「对方正在输入…」、快速确认、递增心跳、当前工具名和停止取消任务。
 
 ## 发布状态
 
@@ -157,6 +158,13 @@ node --check lib/media.js
 - GitHub 仓库和插件市场条目尚未推送/提交，发布步骤见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
 ## 更新记录
+
+### 0.5.2
+
+- 修复删除旧 DSH 会话后，插件在提交消息阶段自动新建会话但 `activeTaskSessionId` 未同步的 bug；此前该场景下审批/提问请求会被误判为“非微信驱动会话”而落到 DSH 桌面端。
+- 新增对应回归测试：离线测试从 23 项增加到 24 项。
+- 完成真实微信端回归：审批（拒绝/仅本次同意）、`ask_user_question`、快捷指令、入站图片/文件、菜单切换与会话切换、新会话、状态、慢任务停止、输入中/心跳/工具阶段均验证通过。
+- 移除临时诊断代码；文档同步真机验证结果与 Windows ACL 注意事项。
 
 ### 0.5.1
 
