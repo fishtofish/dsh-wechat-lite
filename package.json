@@ -1,6 +1,6 @@
 {
   "name": "dsh-wechat-lite",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "A compact personal WeChat ClawBot bridge for DeepSeek Harness: text, images and files in both directions, remote single-request approvals and questions, numbered menu switching, workspace grouping and deleted-session recovery.",
   "license": "MIT",
   "author": "jxy52",
@@ -44,7 +44,7 @@
   ],
   "engines": {
     "node": ">=22.19",
-    "dsh": "^0.3.0-rc.5"
+    "dsh": ">=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1"
   },
   "scripts": {
     "test": "node --test test/bridge.test.mjs",

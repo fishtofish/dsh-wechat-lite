@@ -839,6 +839,56 @@ test('numbered menu switches workspaces and sessions, reports status, stops and 
   assert.equal(persisted.sessionsByWorkspace['ws-1'], undefined)
 })
 
+test('workspace menu reads the default environment directory on DSH 0.4', async t => {
+  const root = await tempRoot(t)
+  const ws1Dir = path.join(root, 'WeChat Bot')
+  const ws2Dir = path.join(root, 'Work')
+  await mkdir(ws1Dir, { recursive: true })
+  await mkdir(ws2Dir, { recursive: true })
+  const ws1 = {
+    id: 'ws-1', title: 'WeChat Bot', defaultEnvironmentId: 'env-1', sessionIds: ['session-a'],
+    async attachSession(id) { if (!this.sessionIds.includes(id)) this.sessionIds.push(id) },
+  }
+  const ws2 = {
+    id: 'ws-2', title: 'Work', defaultEnvironmentId: 'env-2', sessionIds: [],
+    async attachSession(id) { if (!this.sessionIds.includes(id)) this.sessionIds.push(id) },
+  }
+  const directories = new Map([['env-1', ws1Dir], ['env-2', ws2Dir]])
+  const registry = {
+    async create(dir) {
+      const found = [ws1, ws2].find(item => path.resolve(directories.get(item.defaultEnvironmentId)) === path.resolve(dir))
+      if (!found) throw new Error('unknown workspace')
+      return found
+    },
+    get(id) { return [ws1, ws2].find(item => item.id === id) },
+    list() { return [ws1, ws2] },
+    environments: { mainDirectory(id) { return directories.get(id) } },
+  }
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController: inertSessionController(),
+    workspaceRegistry: registry,
+    logger: silentLogger,
+    api,
+  })
+  await writeState(root, baseState({
+    sessionId: 'session-a', workspace: ws1Dir, workspaceId: 'ws-1', sessionsByWorkspace: { 'ws-1': 'session-a' },
+  }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+
+  api.push(textMessage('menu-04-1', '切换工作区'))
+  await waitFor(() => api.sent.some(item => item.text.includes('1. WeChat Bot（当前）') && item.text.includes('2. Work')), '0.4 workspace list')
+  api.push(textMessage('menu-04-2', '2'))
+  await waitFor(() => api.sent.some(item => item.text.includes('已切换到工作区「Work」')), '0.4 workspace switch')
+  const persisted = await readState(root)
+  assert.equal(persisted.workspaceId, 'ws-2')
+  assert.equal(persisted.workspace, path.resolve(ws2Dir))
+  assert.equal(persisted.sessionId, null)
+})
+
 test('new sessions apply the locally chosen permission preset', async t => {
   const root = await tempRoot(t)
   const workspace = path.join(root, 'WeChat Bot')
@@ -1333,6 +1383,38 @@ test('WeChat shows typing indicator, quick acknowledgement, heartbeat and curren
   assert.ok(activeTyping.length >= 1, 'typing should start')
   assert.ok(stoppedTyping.length >= 1, 'typing should stop before the final reply')
   assert.ok(api.typingCalls.every(call => call.typingTicket === 'ticket-1' && call.toUserId === 'owner-1'))
+  assert.equal(api.sent.at(-1).text, '最终结果')
+})
+
+test('progress heartbeats repeat at a fixed interval after acknowledgement', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const sessionController = inertSessionController({
+    async wait() {
+      await wait(220)
+      return reply('最终结果')
+    },
+  })
+  const api = makeApi()
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: makeRegistry(),
+    logger: silentLogger,
+    api,
+    progressDelayMs: 5,
+    heartbeatMs: 20,
+  })
+  await writeState(root, baseState({ sessionId: 'session-a', workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  api.push(textMessage('fixed-hb-1', '固定间隔心跳测试'))
+  await waitFor(() => api.sent.some(item => item.text === '最终结果'), 'fixed-interval heartbeat final reply')
+  const heartbeats = api.sent.filter(item => typeof item.text === 'string' && item.text.startsWith('仍在处理中'))
+  assert.ok(heartbeats.length >= 5, `expected fixed-interval heartbeats, got ${heartbeats.length}`)
+  assert.ok(api.sent[0].text.includes('已收到，正在处理'))
   assert.equal(api.sent.at(-1).text, '最终结果')
 })
 
