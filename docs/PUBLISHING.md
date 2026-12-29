@@ -87,7 +87,7 @@ npm publish
 - [x] `private` 已移除，可以 npm publish
 - [x] `license` 为 MIT，仓库根目录有 `LICENSE`
 - [x] `repository` / `homepage` / `bugs` 已指向 `https://github.com/fishtofish/dsh-wechat-lite`
-- [x] `engines.dsh` 为 `>=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1`，兼容并覆盖当前运行版本 0.4.0-rc.1
+- [x] `engines.dsh` 为 `>=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1`，兼容并覆盖当前运行版本 0.4.0-rc.2
 - [x] `dsh.bundle.patch`、`dsh.client`、`cordis.patch.yml` 与包名一致
 - [x] README 面向公众重写，说明前提、功能边界与安全提示
 - [x] 26 项离线测试通过，真实微信端全流程回归完成，便携 zip / npm tgz 已重新打包

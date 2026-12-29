@@ -28,7 +28,7 @@ A compact personal WeChat ClawBot bridge for DeepSeek Harness with text, images 
 
 ## 环境要求
 
-- DeepSeek Harness `>=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1`（`package.json` 的 `engines.dsh`；在 DSH 0.3.0-rc.5 上完成完整真机回归，在 DSH 0.4.0-rc.1 上完成加载与工作区环境适配）。
+- DeepSeek Harness `>=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1`（`package.json` 的 `engines.dsh`；在 DSH 0.3.0-rc.5 上完成完整真机回归，在 DSH 0.4.0-rc.1 上完成加载与工作区环境适配，在 DSH 0.4.0-rc.2 上完成加载、界面与离线回归验证）。
 - Node.js `>=22.19`（使用 DSH 自带的运行时即可）。
 - 你的微信账号已获得腾讯「微信机器人 / ClawBot」入口。插件不能绕过微信侧的灰度资格或平台限制。
 - 运行 DSH 的电脑需要保持开机、不休眠，DSH Host 持续运行。

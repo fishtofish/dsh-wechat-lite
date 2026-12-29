@@ -1393,7 +1393,7 @@ test('progress heartbeats follow the milestone schedule and repeat interval', as
   await mkdir(workspace, { recursive: true })
   const sessionController = inertSessionController({
     async wait() {
-      await wait(240)
+      await wait(500)
       return reply('最终结果')
     },
   })
@@ -1415,9 +1415,11 @@ test('progress heartbeats follow the milestone schedule and repeat interval', as
   api.push(textMessage('schedule-hb-1', '里程碑心跳测试'))
   await waitFor(() => api.sent.some(item => item.text === '最终结果'), 'scheduled heartbeat final reply')
   const heartbeats = api.sent.filter(item => typeof item.text === 'string' && item.text.startsWith('仍在处理中'))
-  // With due times 20, 40, 80, 200, 320 ms, a 240 ms task gets four
-  // heartbeats; a fixed 20 ms timer would have produced roughly eleven.
-  assert.ok(heartbeats.length >= 4 && heartbeats.length <= 5, `expected 4-5 scheduled heartbeats, got ${heartbeats.length}`)
+  // Due times are 20, 40, 80, 200, 320, 440, 560 ms. A 500 ms task normally
+  // gets six heartbeats; under event-loop contention one due time can slip
+  // past completion, so allow 5-7. A fixed 20 ms timer would have produced
+  // about twenty-five, and a schedule without the repeat interval only three.
+  assert.ok(heartbeats.length >= 5 && heartbeats.length <= 7, `expected 5-7 scheduled heartbeats, got ${heartbeats.length}`)
   assert.ok(api.sent[0].text.includes('已收到，正在处理'))
   assert.equal(api.sent.at(-1).text, '最终结果')
 })
