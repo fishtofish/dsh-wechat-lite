@@ -9,13 +9,13 @@
 | npm 包名 | `dsh-wechat-lite` |
 | 当前版本 | `0.5.4` |
 | 许可证 | MIT |
-| 仓库地址（假设） | `https://github.com/jxy52/dsh-wechat-lite` |
+| 仓库地址 | `https://github.com/fishtofish/dsh-wechat-lite` |
 | 市场条目分类 | `remote` |
-| 市场投稿文件 | `data/plugins/jxy52__dsh-wechat-lite.yml` |
+| 市场投稿文件 | `data/plugins/fishtofish__dsh-wechat-lite.yml` |
 
-> `jxy52` 是按当前电脑用户名填写的 GitHub 用户名候选；如果这不是你的 GitHub 账号，请先把 [package.json](../package.json) 的 `repository`、`homepage`、`bugs`、本文以及 [awesome-dsh-plugin-entry.yml](awesome-dsh-plugin-entry.yml) 中的 `jxy52` 全部替换成实际用户名。
+> GitHub 仓库已创建为 `fishtofish/dsh-wechat-lite`；若以后仓库地址或用户名变化，需同步更新 [package.json](../package.json) 的 `repository`、`homepage`、`bugs`、本文以及 [awesome-dsh-plugin-entry.yml](awesome-dsh-plugin-entry.yml)。
 
-我确认 `dsh-wechat-lite` 在 2026-12-26 的 npm registry 查询中返回 404（未被占用），本地 DSH 插件市场索引（2026-12-25 快照，17,549 条）中也没有这个包名或作者 `jxy52`。正式发布前仍建议再查一次。
+`dsh-wechat-lite` 在 2026-12-26 的 npm registry 查询中返回 404（未被占用），本地 DSH 插件市场索引（2026-12-25 快照，17,549 条）中也没有这个包名。正式发布前仍建议再查一次包名和市场条目冲突。
 
 ## 一、上传到 GitHub
 
@@ -36,12 +36,12 @@
 ```powershell
 cd "E:\DSH\插件\dsh-wechat-bridge"
 
-git remote add origin https://github.com/jxy52/dsh-wechat-lite.git
+git remote add origin https://github.com/fishtofish/dsh-wechat-lite.git
 git push -u origin main
 git push origin --tags
 ```
 
-如果 GitHub 用户名不是 `jxy52`，请同时改 `package.json` 中的仓库地址并提交一次；npm 包的 `repository` 必须精确反向指向该 GitHub 仓库，市场才会自动关联 npm 包。
+如果以后 GitHub 用户名或仓库地址变化，需同步更新 `package.json` 中的仓库地址并提交；npm 包的 `repository` 必须精确反向指向该 GitHub 仓库，市场才会自动关联 npm 包。
 
 建议在仓库页面补充：
 
@@ -75,7 +75,7 @@ npm publish
 步骤：
 
 1. Fork `awesome-dsh-plugin/awesome-dsh-plugin`；
-2. 在 `data/plugins/` 下新增一个文件：`jxy52__dsh-wechat-lite.yml`，内容复制自 [awesome-dsh-plugin-entry.yml](awesome-dsh-plugin-entry.yml)；
+2. 在 `data/plugins/` 下新增一个文件：`fishtofish__dsh-wechat-lite.yml`，内容复制自 [awesome-dsh-plugin-entry.yml](awesome-dsh-plugin-entry.yml)；
 3. 只提交这一个文件的改动，**不要手工修改自动生成的 `README.md` / `README.zh.md`**；
 4. 开 PR，等待维护者审核合并。合并后普通插件市场、网站和官方 Discover 索引会自动同步，通常一天内生效。
 
@@ -86,7 +86,7 @@ npm publish
 - [x] 包名唯一：`dsh-wechat-lite`（npm 查询 404，市场快照无冲突）
 - [x] `private` 已移除，可以 npm publish
 - [x] `license` 为 MIT，仓库根目录有 `LICENSE`
-- [x] `repository` / `homepage` / `bugs` 已填（假设 GitHub 用户名为 `jxy52`；不是则替换）
+- [x] `repository` / `homepage` / `bugs` 已指向 `https://github.com/fishtofish/dsh-wechat-lite`
 - [x] `engines.dsh` 为 `>=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1`，兼容并覆盖当前运行版本 0.4.0-rc.1
 - [x] `dsh.bundle.patch`、`dsh.client`、`cordis.patch.yml` 与包名一致
 - [x] README 面向公众重写，说明前提、功能边界与安全提示
@@ -99,7 +99,7 @@ npm publish
 ## 五、提交前的隐私检查
 
 - 仓库中不包含 `~/.dsh/wechat-bridge/state.json`、DSH 凭据、二维码或机器人 Token；
-- 本地 git 提交作者是 `jxy52 <jxy52@localhost>`（无全局 git 身份时配置的仓库本地身份）；如不希望公开这个邮箱，可在 push 前重写提交作者；
+- 历史提交作者为 `jxy52 <jxy52@localhost>`；公开仓库的后续提交使用 `fishtofish <fishtofish@users.noreply.github.com>`（仓库本地 git 身份）；
 - 仓库中测试只用系统临时目录，不含个人路径或真实微信 ID；
 - `node_modules` 已被 `.gitignore` 忽略；便携 zip 才包含运行依赖；
 - 提交前可执行 `git status` 和 `git ls-files` 再确认一次文件清单。
@@ -108,4 +108,4 @@ npm publish
 
 - [如何打包、发布并向 Awesome DSH Plugin 提交插件](https://awesome-dsh-plugin.com/zh/guides/how-to-publish-dsh-plugin/)
 - [awesome-dsh-plugin 仓库](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
-- 本地市场插件 README：`C:\Users\jxy52\.dsh\profiles\desktop\node_modules\dshmarket\README.zh.md` 的「提交你的插件」一节
+- 本地市场插件 README：`%USERPROFILE%\.dsh\profiles\desktop\node_modules\dshmarket\README.zh.md` 的「提交你的插件」一节

@@ -53,7 +53,7 @@ dsh plugin --profile desktop add dsh-wechat-lite
 ### GitHub 源码（仓库发布后）
 
 ```powershell
-dsh plugin --profile desktop add github:jxy52/dsh-wechat-lite
+dsh plugin --profile desktop add github:fishtofish/dsh-wechat-lite
 ```
 
 如果终端提示找不到 `dsh` 命令，请改用便携 zip，或在 DSH 安装目录中运行 `resources\runtime\cli\bin\dsh.cmd`。

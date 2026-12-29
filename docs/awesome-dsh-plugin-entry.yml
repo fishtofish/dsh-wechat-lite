@@ -1,8 +1,7 @@
 # Submit this file to awesome-dsh-plugin as:
-#   data/plugins/jxy52__dsh-wechat-lite.yml
-# Replace jxy52 with your GitHub username if different.
+#   data/plugins/fishtofish__dsh-wechat-lite.yml
 name: dsh-wechat-lite
-url: https://github.com/jxy52/dsh-wechat-lite
+url: https://github.com/fishtofish/dsh-wechat-lite
 category: remote
 description:
   en: Personal WeChat ClawBot bridge for DeepSeek Harness with two-way text, image and file support. The paired owner can approve one request at a time, answer questions, and switch workspaces or sessions with numbered replies; sessions are grouped automatically and recreated after deletion.

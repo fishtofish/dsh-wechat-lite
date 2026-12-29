@@ -3,14 +3,14 @@
   "version": "0.5.4",
   "description": "A compact personal WeChat ClawBot bridge for DeepSeek Harness: text, images and files in both directions, remote single-request approvals and questions, numbered menu switching, workspace grouping and deleted-session recovery.",
   "license": "MIT",
-  "author": "jxy52",
+  "author": "fishtofish",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jxy52/dsh-wechat-lite.git"
+    "url": "https://github.com/fishtofish/dsh-wechat-lite.git"
   },
-  "homepage": "https://github.com/jxy52/dsh-wechat-lite#readme",
+  "homepage": "https://github.com/fishtofish/dsh-wechat-lite#readme",
   "bugs": {
-    "url": "https://github.com/jxy52/dsh-wechat-lite/issues"
+    "url": "https://github.com/fishtofish/dsh-wechat-lite/issues"
   },
   "keywords": [
     "deepseek",
