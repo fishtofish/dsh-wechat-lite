@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { WechatBridge } from '../lib/bridge.js'
@@ -10,6 +10,7 @@ import {
   aesEcbPaddedSize,
   decryptEcb,
   detectImageMediaType,
+  detectVideoExtension,
   downloadWeixinMedia,
   encryptEcb,
   parseWeixinMessage,
@@ -976,8 +977,13 @@ const PNG_BYTES = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   Buffer.from('fake-png-payload'),
 ])
+const VIDEO_BYTES = Buffer.concat([
+  Buffer.from([0x00, 0x00, 0x00, 0x18]),
+  Buffer.from('ftypmp42'),
+  Buffer.from('fake-video-payload'),
+])
 
-function mediaMessage(id, { text, images = [], files = [] } = {}) {
+function mediaMessage(id, { text, images = [], files = [], videos = [] } = {}) {
   const itemList = []
   if (text) itemList.push({ type: 1, text_item: { text } })
   for (const image of images) {
@@ -994,6 +1000,24 @@ function mediaMessage(id, { text, images = [], files = [] } = {}) {
         len: String(file.bytes.length),
         aeskey: file.key.toString('hex'),
         media: { encrypt_query_param: file.param },
+      },
+    })
+  }
+  for (const video of videos) {
+    itemList.push({
+      type: 5,
+      video_item: {
+        media: {
+          encrypt_query_param: video.param,
+          aes_key: Buffer.from(video.key.toString('hex')).toString('base64'),
+        },
+        video_size: video.cipherSize ?? (video.bytes?.length ?? 0) + 16,
+        ...(video.thumb ? {
+          thumb_media: {
+            encrypt_query_param: video.thumb.param,
+            aes_key: Buffer.from(video.thumb.key.toString('hex')).toString('base64'),
+          },
+        } : {}),
       },
     })
   }
@@ -1025,6 +1049,12 @@ test('media helpers encrypt/decrypt, allow-list URLs, sanitize names and parse m
   assert.deepEqual(decryptEcb(cipher, key), plain)
   assert.equal(detectImageMediaType(PNG_BYTES), 'image/png')
   assert.equal(detectImageMediaType(Buffer.from('plain text')), null)
+  assert.equal(detectVideoExtension(VIDEO_BYTES), '.mp4')
+  assert.equal(detectVideoExtension(Buffer.concat([Buffer.from([0, 0, 0, 0x14]), Buffer.from('ftypqt  '), Buffer.alloc(8)])), '.mov')
+  assert.equal(detectVideoExtension(Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('webm'), Buffer.alloc(8)])), '.webm')
+  assert.equal(detectVideoExtension(Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('matroska'), Buffer.alloc(8)])), '.mkv')
+  assert.equal(detectVideoExtension(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('AVI '), Buffer.alloc(8)])), '.avi')
+  assert.equal(detectVideoExtension(Buffer.from('plain text not a video')), null)
   assert.equal(safeFileName('..\\..\\a:b?.txt'), 'a_b_.txt')
   assert.equal(safeFileName('...'), 'wechat-file')
   assert.throws(() => weixinDownloadUrl({ full_url: 'https://evil.example/c2c/download' }), /不受信任/)
@@ -1044,7 +1074,20 @@ test('media helpers encrypt/decrypt, allow-list URLs, sanitize names and parse m
   assert.equal(parsed.media[1].size, 3)
   assert.equal(parsed.media[0].aeskey, key.toString('hex'))
   assert.equal(parsed.unsupportedCount, 0)
-  const unsupported = parseWeixinMessage({ item_list: [{ type: 5, video_item: {} }] })
+  const videoParsed = parseWeixinMessage({
+    item_list: [{
+      type: 5,
+      video_item: {
+        media: { encrypt_query_param: 'v1', aes_key: Buffer.from(key.toString('hex')).toString('base64') },
+        video_size: 123,
+      },
+    }],
+  })
+  assert.equal(videoParsed.unsupportedCount, 0)
+  assert.equal(videoParsed.media.length, 1)
+  assert.equal(videoParsed.media[0].kind, 'video')
+  assert.equal(videoParsed.media[0].size, 123)
+  const unsupported = parseWeixinMessage({ item_list: [{ type: 99, some_item: {} }] })
   assert.equal(unsupported.unsupportedCount, 1)
   assert.equal(unsupported.media.length, 0)
 })
@@ -1187,6 +1230,78 @@ test('inbound file falls back to a workspace path when DSH file uploads are unav
   assert.match(prompts[0].content[0].text, /wechat-inbox\//)
 })
 
+test('inbound video is downloaded, saved and attached as a DSH file receipt', async t => {
+  const root = await tempRoot(t)
+  const workspace = path.join(root, 'WeChat Bot')
+  await mkdir(workspace, { recursive: true })
+  const videoKey = randomBytes(16)
+  const thumbKey = randomBytes(16)
+  const cdn = cdnFetch({
+    vid1: { bytes: VIDEO_BYTES, key: videoKey },
+    thumb1: { bytes: PNG_BYTES, key: thumbKey },
+  })
+  const uploads = { files: [], images: [] }
+  const fileUploads = {
+    async uploadImageStream(request) {
+      let bytes = 0
+      for await (const chunk of request.data) bytes += chunk.byteLength
+      uploads.images.push({ sessionId: request.sessionId, name: request.name, mediaType: request.mediaType, bytes })
+      return { receiptId: 'receipt-video-thumb-1' }
+    },
+    async uploadStream(request) {
+      let bytes = 0
+      for await (const chunk of request.data) bytes += chunk.byteLength
+      uploads.files.push({ sessionId: request.sessionId, name: request.name, bytes })
+      return { receiptId: 'receipt-video-1' }
+    },
+  }
+  const prompts = []
+  const sessionController = inertSessionController({
+    async create() { return { sessionId: 'session-video' } },
+    async prompt(request) { prompts.push(request); return { accepted: true } },
+    async wait() { return reply('视频已收到') },
+  })
+  const api = makeApi([mediaMessage('video-1', {
+    videos: [{ param: 'vid1', key: videoKey, bytes: VIDEO_BYTES, thumb: { param: 'thumb1', key: thumbKey } }],
+  })])
+  const bridge = new WechatBridge({
+    home: root,
+    credentials,
+    sessionController,
+    workspaceRegistry: makeRegistry(),
+    fileUploads,
+    mediaFetch: cdn.fetchImpl,
+    logger: silentLogger,
+    api,
+  })
+  await writeState(root, baseState({ workspace }))
+  await bridge.initialize()
+  t.after(() => bridge.dispose())
+  await waitFor(() => api.sent.some(item => item.text === '视频已收到'), 'video reply')
+
+  assert.equal(prompts.length, 1)
+  const content = prompts[0].content
+  assert.equal(content[0].type, 'text')
+  assert.match(content[0].text, /视频「wechat-video-\d+-\d+\.mp4」已保存到工作区：wechat-inbox\//)
+  assert.deepEqual(content.slice(1).map(part => part.receiptId), ['receipt-video-1', 'receipt-video-thumb-1'])
+  assert.equal(uploads.files.length, 1)
+  assert.match(uploads.files[0].name, /^wechat-video-\d+-\d+\.mp4$/)
+  assert.equal(uploads.files[0].bytes, VIDEO_BYTES.length)
+  assert.equal(uploads.images.length, 1)
+  assert.match(uploads.images[0].name, /^wechat-video-thumb-\d+-\d+\.png$/)
+  assert.equal(uploads.images[0].mediaType, 'image/png')
+  assert.equal(uploads.images[0].bytes, PNG_BYTES.length)
+
+  const inbox = path.join(workspace, 'wechat-inbox')
+  const dateDir = (await readdir(inbox))[0]
+  const saved = (await readdir(path.join(inbox, dateDir))).filter(name => name.endsWith('.mp4'))
+  assert.equal(saved.length, 1)
+  assert.deepEqual(await readFile(path.join(inbox, dateDir, saved[0])), VIDEO_BYTES)
+  const savedThumbs = (await readdir(path.join(inbox, dateDir))).filter(name => name.includes('wechat-video-thumb-') && name.endsWith('.png'))
+  assert.equal(savedThumbs.length, 1)
+  assert.deepEqual(await readFile(path.join(inbox, dateDir, savedThumbs[0])), PNG_BYTES)
+})
+
 test('outbound owner commands and the tool send workspace files/images and reject escapes', async t => {
   const root = await tempRoot(t)
   const workspace = path.join(root, 'WeChat Bot')
@@ -1235,6 +1350,23 @@ test('outbound owner commands and the tool send workspace files/images and rejec
   assert.ok(api.sent.some(item => item.text === '图片做好了'))
   await assert.rejects(() => bridge.sendWorkspaceMediaToOwner('other-session', 'out/pic.png'), /只能在当前绑定微信的会话中使用/)
   await assert.rejects(() => bridge.sendWorkspaceMediaToOwner('session-1', '../outside.txt'), /只能发送当前工作区内的文件/)
+
+  await writeFile(path.join(workspace, 'out', 'clip.mp4'), VIDEO_BYTES)
+  api.push(textMessage('out-5', '发视频 out/clip.mp4'))
+  await waitFor(() => api.sentMedia.length === 4, 'video sent')
+  assert.equal(api.sentMedia[3].kind, 'video')
+  assert.equal(api.sentMedia[3].fileName, 'clip.mp4')
+  assert.deepEqual(Buffer.from(api.sentMedia[3].bytes), VIDEO_BYTES)
+  await waitFor(() => api.sent.some(item => item.text === '已发送视频「clip.mp4」。'), 'video ack')
+
+  const videoResult = await bridge.sendWorkspaceMediaToOwner('session-1', 'out/clip.mp4')
+  assert.equal(videoResult.kind, 'video')
+  await waitFor(() => api.sentMedia.length === 5, 'tool video sent')
+  assert.equal(api.sentMedia[4].kind, 'video')
+
+  api.push(textMessage('out-6', '发送视频 out/report.txt'))
+  await waitFor(() => api.sent.some(item => item.text.includes('不是支持的视频格式')), 'forced video rejected')
+  assert.equal(api.sentMedia.length, 5)
 })
 
 test('iLink sendMedia performs getuploadurl, encrypted CDN upload and media sendmessage', async () => {
@@ -1311,6 +1443,22 @@ test('iLink sendMedia performs getuploadurl, encrypted CDN upload and media send
   assert.equal(fileItem.type, 4)
   assert.equal(fileItem.file_item.file_name, 'report.txt')
   assert.equal(fileItem.file_item.len, '5')
+
+  calls.length = 0
+  await client.sendMedia({
+    baseUrl: 'https://ilinkai.weixin.qq.com/',
+    token: 'token-1',
+    toUserId: 'owner-1',
+    kind: 'video',
+    fileName: 'clip.mp4',
+    bytes: VIDEO_BYTES,
+  })
+  assert.equal(JSON.parse(calls[0].init.body).media_type, 2)
+  const videoItem = JSON.parse(calls[2].init.body).msg.item_list[0]
+  assert.equal(videoItem.type, 5)
+  assert.equal(videoItem.video_item.video_size, aesEcbPaddedSize(VIDEO_BYTES.length))
+  assert.equal(videoItem.video_item.video_md5, createHash('md5').update(VIDEO_BYTES).digest('hex'))
+  assert.equal(videoItem.video_item.media.encrypt_query_param, 'download-param')
 })
 
 test('iLink sendMedia rejects an untrusted upload_full_url before uploading', async () => {

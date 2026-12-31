@@ -1,13 +1,13 @@
 # 发布与上架指南
 
-本文记录把 `dsh-wechat-lite` 发布到 GitHub、npm 以及提交 DSH 插件市场的步骤。**当前仓库只在本地，尚未 push、尚未发布 npm、尚未向市场提交 PR。**
+本文记录把 `dsh-wechat-lite` 发布到 GitHub、npm 以及更新 DSH 插件市场条目的步骤。当前仓库已上线 GitHub（`fishtofish/dsh-wechat-lite`）、npm（`dsh-wechat-lite`）并通过 awesome-dsh-plugin 收录（PR #28384，已合并）。
 
 ## 当前发布信息
 
 | 项目 | 值 |
 |---|---|
 | npm 包名 | `dsh-wechat-lite` |
-| 当前版本 | `0.5.4` |
+| 当前版本 | `0.5.5` |
 | 许可证 | MIT |
 | 仓库地址 | `https://github.com/fishtofish/dsh-wechat-lite` |
 | 市场条目分类 | `remote` |
@@ -30,6 +30,7 @@
 - `v0.5.2`：修复删会话重建后的审批认领 bug；完成真实微信端全流程回归
 - `v0.5.3`：处理中心跳改为确认后固定约 15 秒一次；适配 DSH 0.4.0-rc.1 工作区环境 API
 - `v0.5.4`：心跳改为 30 秒/1 分钟/5 分钟/15 分钟/30 分钟/60 分钟、之后每小时一次
+- `v0.5.5`：新增视频双向媒体支持（入站 `video_item` + 缩略图，出站 `media_type: 2` / `type: 5` `video_item`，`发送视频` 指令与 `wechat_send_file` 自动识别）
 
 发布时由你本人登录 GitHub 并创建一个公开仓库 `dsh-wechat-lite`，然后执行：
 
@@ -47,7 +48,7 @@ git push origin --tags
 
 - `Description`：与 `package.json` 的 `description` 保持一致；
 - Topics：`deepseek`、`dsh-plugin`、`wechat`、`clawbot`、`ilink`；
-- 发布一个 GitHub Release，标签 `v0.5.4`，附上便携 zip / `.tgz` 和简短更新说明；
+- 发布一个 GitHub Release，标签 `v0.5.5`，附上便携 zip / `.tgz` 和简短更新说明；
 - 在 **Settings → General → Features** 确认 Discussions 按需开启，便于市场评论。
 
 **注意**：按 [awesome-dsh-plugin 发布指南](https://awesome-dsh-plugin.com/zh/guides/how-to-publish-dsh-plugin/) 的最低门槛，公开 GitHub 仓库需要创建满 1 天后才提交上架 PR。
@@ -90,10 +91,10 @@ npm publish
 - [x] `engines.dsh` 为 `>=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1`，兼容并覆盖当前运行版本 0.4.0-rc.2
 - [x] `dsh.bundle.patch`、`dsh.client`、`cordis.patch.yml` 与包名一致
 - [x] README 面向公众重写，说明前提、功能边界与安全提示
-- [x] 26 项离线测试通过，真实微信端全流程回归完成，便携 zip / npm tgz 已重新打包
-- [ ] 确认 GitHub 用户名并上传公开仓库（需要你的 GitHub 账号）
-- [ ] 发布 npm 包（需要你的 npm 账号）
-- [ ] 仓库公开满 1 天后提交 awesome-dsh-plugin PR
+- [x] 27 项离线测试通过（视频仅离线验证，真实微信端全流程回归完成到 0.5.4），便携 zip / npm tgz 已重新打包
+- [x] GitHub 公开仓库已上传（`fishtofish/dsh-wechat-lite`）
+- [x] npm 包已发布（`dsh-wechat-lite`）
+- [x] awesome-dsh-plugin PR 已合并（#28384，0.5.4 收录；更新说明时只需修改本仓库条目）
 - [ ] 补充真实界面截图到 README / Release
 
 ## 五、提交前的隐私检查

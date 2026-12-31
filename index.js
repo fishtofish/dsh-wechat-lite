@@ -76,7 +76,7 @@ export function apply(ctx) {
   if (tools && typeof tools.register === 'function') {
     ctx.effect(() => tools.register({
       name: 'wechat_send_file',
-      description: 'Send one existing file or image from the current DSH workspace to the paired WeChat chat. Use only after the user asked to receive the file/image over WeChat or explicitly agreed. Only works in the Session currently bound to the WeChat bridge. Relative paths resolve from the Session workspace; paths outside the workspace are rejected.',
+      description: 'Send one existing file, image or video from the current DSH workspace to the paired WeChat chat. Use only after the user asked to receive the file/image/video over WeChat or explicitly agreed. Only works in the Session currently bound to the WeChat bridge. Relative paths resolve from the Session workspace; paths outside the workspace are rejected.',
       parameters: {
         type: 'object',
         properties: {
@@ -91,7 +91,7 @@ export function apply(ctx) {
           type: 'object',
           properties: {
             sent: { type: 'boolean' },
-            kind: { type: 'string', enum: ['image', 'file'] },
+            kind: { type: 'string', enum: ['image', 'video', 'file'] },
             name: { type: 'string' },
             bytes: { type: 'number' },
             relativePath: { type: 'string' },
@@ -101,7 +101,7 @@ export function apply(ctx) {
         },
         render: (_args, value) => [{
           type: 'text',
-          text: `已通过微信发送${value.kind === 'image' ? '图片' : '文件'}「${value.name}」（${value.bytes} 字节）。`,
+          text: `已通过微信发送${value.kind === 'image' ? '图片' : value.kind === 'video' ? '视频' : '文件'}「${value.name}」（${value.bytes} 字节）。`,
         }],
       },
       host: 'independent',
