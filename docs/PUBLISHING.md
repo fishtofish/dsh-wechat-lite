@@ -91,7 +91,7 @@ npm publish
 - [x] `engines.dsh` 为 `>=0.3.0-rc.5 <0.4.0 || ^0.4.0-rc.1`，兼容并覆盖当前运行版本 0.4.0-rc.2
 - [x] `dsh.bundle.patch`、`dsh.client`、`cordis.patch.yml` 与包名一致
 - [x] README 面向公众重写，说明前提、功能边界与安全提示
-- [x] 27 项离线测试通过（视频仅离线验证，真实微信端全流程回归完成到 0.5.4），便携 zip / npm tgz 已重新打包
+- [x] 27 项离线测试通过；视频入站/出站完成基础真机验证（2026-12-31，缩略图仅离线测试）；便携 zip / npm tgz 已重新打包
 - [x] GitHub 公开仓库已上传（`fishtofish/dsh-wechat-lite`）
 - [x] npm 包已发布（`dsh-wechat-lite`）
 - [x] awesome-dsh-plugin PR 已合并（#28384，0.5.4 收录；更新说明时只需修改本仓库条目）
